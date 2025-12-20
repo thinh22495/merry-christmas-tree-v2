@@ -50,51 +50,54 @@ export default function App() {
   const [handPosition, setHandPosition] = useState<{ x: number; y: number; detected: boolean }>({ x: 0.5, y: 0.5, detected: false });
   const [uploadedPhotos, setUploadedPhotos] = useState<string[]>([]);
   const [isLoadingShare, setIsLoadingShare] = useState(false);
-  const [isSharedView, setIsSharedView] = useState(false);
   const [twoHandsDetected, setTwoHandsDetected] = useState(false);
   const [closestPhoto, setClosestPhoto] = useState<string | null>(null);
 
-  // Check for share parameter in URL on mount
+  // Load photos from public/photos directory on mount
   useEffect(() => {
-    const loadSharedPhotos = async () => {
-      const urlParams = new URLSearchParams(window.location.search);
-      const shareId = urlParams.get('share');
-
-      if (!shareId) return;
-
-      setIsSharedView(true);
+    const loadPhotosFromDirectory = async () => {
       setIsLoadingShare(true);
 
       try {
-        // Try API first (works in vercel dev and production)
-        try {
-          const response = await fetch(`/api/share?id=${shareId}`);
-          const data = await response.json();
+        // Try to load photos from public/photos directory
+        // We'll try common photo names: photo1.jpg, photo2.jpg, etc.
+        const photoUrls: string[] = [];
+        const maxPhotos = 22; // Maximum number of photos to try loading
 
-          if (response.ok && data.success) {
-            setUploadedPhotos(data.images);
-            return;
+        for (let i = 1; i <= maxPhotos; i++) {
+          // Try different extensions
+          const extensions = ['jpg', 'jpeg', 'png', 'JPG', 'JPEG', 'PNG'];
+
+          for (const ext of extensions) {
+            const photoPath = `/photos/photo${i}.${ext}`;
+
+            try {
+              // Check if the photo exists by trying to fetch it
+              const response = await fetch(photoPath, { method: 'HEAD' });
+              if (response.ok) {
+                photoUrls.push(photoPath);
+                break; // Found the photo, move to next number
+              }
+            } catch {
+              // Photo doesn't exist, continue to next extension
+            }
           }
-        } catch (apiError) {
-          console.log('API not available, trying localStorage fallback');
         }
 
-        // Fallback to localStorage if API fails (pure vite dev mode)
-        const shareDataStr = localStorage.getItem(`share_${shareId}`);
-        if (shareDataStr) {
-          const shareData = JSON.parse(shareDataStr);
-          setUploadedPhotos(shareData.images);
+        if (photoUrls.length > 0) {
+          console.log(`Loaded ${photoUrls.length} photos from directory`);
+          setUploadedPhotos(photoUrls);
         } else {
-          console.error('Share not found');
+          console.log('No photos found in /photos directory');
         }
       } catch (error) {
-        console.error('Error loading shared photos:', error);
+        console.error('Error loading photos from directory:', error);
       } finally {
         setIsLoadingShare(false);
       }
     };
 
-    loadSharedPhotos();
+    loadPhotosFromDirectory();
   }, []);
 
   const toggleMode = () => {
@@ -139,20 +142,20 @@ export default function App() {
         dataStyles={{ color: '#D4AF37', fontFamily: 'Cinzel' }}
       />
       
-      <UIOverlay 
-        mode={mode} 
-        onToggle={toggleMode} 
-        onPhotosUpload={handlePhotosUpload} 
+      <UIOverlay
+        mode={mode}
+        onToggle={toggleMode}
+        onPhotosUpload={handlePhotosUpload}
         hasPhotos={uploadedPhotos.length > 0}
         uploadedPhotos={uploadedPhotos}
-        isSharedView={isSharedView}
+        isSharedView={false}
       />
       
       {/* Loading indicator for shared photos */}
       {isLoadingShare && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80">
           <div className="text-[#D4AF37] font-serif text-xl">
-            加载分享的照片中...
+            Đang tải ảnh ...
           </div>
         </div>
       )}
@@ -182,7 +185,7 @@ export default function App() {
               
               {/* Text label */}
               <div className="text-center mt-4 font-serif text-gray-700 text-lg">
-                Happy Memories
+                Những khoảnh khắc hạnh phúc
               </div>
             </div>
           </div>

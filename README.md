@@ -1,112 +1,224 @@
-# 🎄 Grand Luxury Interactive Christmas Tree
+# 🎄 Interactive Christmas Tree - Cây Thông Noel Tương Tác
 
-An immersive, high-fidelity 3D Christmas tree experience featuring hand gesture control, dynamic chaos-to-order assembly, and luxurious emerald and gold aesthetics.
+Một ứng dụng 3D tương tác với cây thông Noel, sử dụng công nghệ nhận diện cử chỉ bàn tay qua webcam và hiển thị album ảnh kỷ niệm theo phong cách Polaroid sang trọng.
 
-## 📝 Prompt
+## ✨ Tính Năng Chính
 
-Gemini 3 in Google AI Studio and Claude 4.5 Sonnet in Cursor:
+### 🎅 Hai Chế Độ Hiển Thị
+- **Chế độ Cây Thông (FORMED)**: Cây thông Noel 3D đẹp mắt với hiệu ứng ánh sáng lung linh
+- **Chế độ Hộp Quà (CHAOS)**: Các hộp quà bay lơ lửng với hiệu ứng hạt particle độc đáo
+
+### 👋 Điều Khiển Bằng Cử Chỉ Bàn Tay
+Sử dụng MediaPipe Hand Tracking để nhận diện và điều khiển:
+- **Di chuyển bàn tay**: Điều khiển vị trí camera/view trong không gian 3D
+- **Mở bàn tay / Nắm tay lại**: Chuyển đổi giữa chế độ cây thông và hộp quà
+- **Hai bàn tay cùng lúc**: Hiển thị ảnh kỷ niệm gần nhất với khung Polaroid sang trọng
+
+### 📸 Album Ảnh Kỷ Niệm
+- Tự động tải ảnh từ thư mục `/public/photos`
+- Hiển thị ảnh theo phong cách khung Polaroid với hiệu ứng vàng gold
+- Di chuyển một tay để xem ảnh tiếp theo khi đang ở chế độ xem ảnh
+- Hỗ trợ tối đa 22 ảnh
+
+### 🎨 Giao Diện Cao Cấp
+- Theme màu vàng gold (#D4AF37) sang trọng
+- Typography font serif Cinzel cổ điển
+- Hiệu ứng blur, shadow và animation mượt mà
+- Responsive design phù hợp mọi kích thước màn hình
+- Được bổ sung thêm hiệu ứng đèn, tuyết rơi,...
+
+## 🛠️ Công Nghệ Sử Dụng
+
+### Frontend Framework
+- **React 19.2** - UI framework
+- **TypeScript 5.8** - Type-safe development
+- **Vite 6.2** - Build tool và dev server
+
+### 3D Graphics
+- **Three.js 0.181** - WebGL 3D library
+- **@react-three/fiber** - React renderer cho Three.js
+- **@react-three/drei** - Helper utilities cho R3F
+- **@react-three/postprocessing** - Post-processing effects
+
+### AI & Computer Vision
+- **@mediapipe/tasks-vision 0.10.3** - Hand gesture recognition
+- Webcam integration cho real-time tracking
+
+### Utilities
+- **nanoid** - Unique ID generation
+- **AWS SDK S3** - Cloud storage integration (optional)
+
+## 📁 Cấu Trúc Dự Án
 
 ```
-角色设定： 你是一位精通 React 19、TypeScript 和 Three.js (R3F) 的 3D 创意开发专家。 任务目标： 构建一个名为“豪华互动圣诞树 (Grand Luxury Interactive Christmas Tree)”的高保真 3D Web 应用。视觉风格需呈现“特朗普式”的奢华感，主色调为深祖母绿和高光金色，并伴有电影级的辉光效果。 技术栈： React 19, TypeScript, React Three Fiber, Drei, Postprocessing, Tailwind CSS。
-核心逻辑与架构： 状态机： 包含 CHAOS（混沌散落）和 FORMED（聚合成树）两种状态，并在两者间动态变形。 双坐标系统 (Dual-Position System)： 所有元素（针叶、装饰物）初始化时需分配两个坐标： ChaosPosition：球形空间内的随机坐标。 TargetPosition：构成树木圆锥形状的目标坐标。
-TargetPosition：构成树木圆锥形状的目标坐标。 在 useFrame 中根据进度 在两者间进行插值 (Lerp)。具体实现细节： 针叶系统 (Foliage)： 使用 THREE.Points 和自定义 ShaderMaterial 渲染大量粒子。 装饰物 (Ornaments)： 使用 InstancedMesh 优化渲染。分为各种颜色的礼物盒（重）、各种颜色的彩球（轻）、各种点缀灯光（极轻），赋予不同的物理推力权重。使用 Lerp 实现丝滑的归位动画。 后期处理： 启用 Bloom 效果（阈值 0.8，强度 1.2），营造“金色光晕”。
-场景配置： 摄像机位置 [0, 4, 20]，使用 Lobby HDRI 环境光。
-在里面加上很多拍立得样式的照片的装饰。
-使用摄像头图像检测手势，手势张开代表 unleash，闭上就变回圣诞树。通过手的移动可以调整视角。
+christmas-tree/
+├── components/
+│   ├── Experience.tsx      # Main 3D scene component
+│   ├── Foliage.tsx        # Christmas tree foliage
+│   ├── TreeStar.tsx       # Star decoration on top
+│   ├── Polaroids.tsx      # Photo frames (Polaroid style)
+│   ├── GestureController.tsx  # Hand gesture detection
+│   └── UIOverlay.tsx      # UI overlay & instructions
+├── api/
+│   ├── upload.ts          # Photo upload API
+│   ├── share.ts           # Share functionality
+│   └── ...
+├── public/
+│   └── photos/            # Photo album directory
+│       ├── photo1.jpg
+│       ├── photo2.jpg
+│       └── ...
+├── App.tsx                # Root application component
+├── types.ts               # TypeScript type definitions
+└── vite.config.ts         # Vite configuration
+
 ```
 
-## 🛠️ Installation
+## 🚀 Cài Đặt và Chạy
 
-1. **Clone the repository:**
-   ```bash
-   git clone <repository-url>
-   cd grand-luxury-interactive-christmas-tree
-   ```
+### Yêu Cầu Hệ Thống
+- Node.js 16.x hoặc cao hơn
+- npm hoặc yarn
+- Webcam cho tính năng nhận diện cử chỉ
 
-2. **Install dependencies:**
-   ```bash
-   npm install
-   ```
+### Cài Đặt Dependencies
 
-3. **Run the development server:**
-   ```bash
-   npm run dev
-   ```
-   
-   > 📝 Note: Local dev mode uses localStorage for sharing (works in same browser only)
-   > For full cloud sharing, see step 4
+```bash
+npm install
+```
 
-4. **Configure Cloudflare (Optional - for cloud sharing):**
-   - Follow the detailed guide in `cloudflare-setup.md`
-   - Copy `env.example` to `.env.local` and fill in your Cloudflare credentials
-   - Use `npm run dev:vercel` to test with full Vercel environment
+Lệnh này sẽ tự động:
+1. Cài đặt tất cả dependencies
+2. Tải về model MediaPipe cho hand tracking (thông qua postinstall hook)
 
-5. **Open your browser:**
-   - Navigate to `http://localhost:3010`
-   - Allow camera access for gesture control
-   - Click "上传照片" to upload your photos
+### Chạy Development Server
 
+```bash
+npm run dev
+```
 
-## 🎯 Usage
+Ứng dụng sẽ chạy tại [http://localhost:3010](http://localhost:3010)
 
-### Photo Upload & Sharing
+### Build Production
 
-1. **Upload Photos:**
-   - Click "上传照片" button to select up to 22 images
-   - Photos will appear as polaroids on the Christmas tree
+```bash
+npm run build
+```
 
-2. **Generate Share Link:**
-   - After uploading photos, click "生成分享链接"
-   - Wait 2-3 seconds for the upload to complete
-   - Copy the generated link and share with friends
+Build output sẽ được tạo trong thư mục `dist/`
 
-3. **View Shared Photos:**
-   - Friends can open the share link in any browser
-   - Photos will automatically load on the Christmas tree
-   - No login or app installation required
-   - Links expire after 30 days
+### Preview Production Build
 
-### Gesture Controls
+```bash
+npm run preview
+```
 
-1. **Position your hand** in front of the webcam (visible in top-right preview)
-2. **Move your hand** to control the camera angle:
-   - Left/Right: Horizontal rotation
-   - Up/Down: Vertical tilt
-3. **Open your hand** (spread all fingers): Unleash chaos mode
-4. **Close your fist**: Restore tree to formed mode
+### Chạy với Vercel Dev Server
 
-### Mouse Controls
+```bash
+npm run dev:vercel
+```
 
-When no hand is detected, you can:
-- **Click and drag** to rotate the view
-- **Scroll** to zoom in/out
-- **Right-click and drag** to pan (disabled by default)
+## 📸 Thêm Ảnh Vào Album
 
-## 🏗️ Tech Stack
+1. Đặt ảnh của bạn vào thư mục `public/photos/`
+2. Đặt tên file theo format: `photo1.jpg`, `photo2.jpg`, `photo3.jpg`, ...
+3. Hỗ trợ các định dạng: `.jpg`, `.jpeg`, `.png`, `.JPG`, `.JPEG`, `.PNG`
+4. Ứng dụng sẽ tự động tải tối đa 22 ảnh khi khởi động
 
-### Frontend
-- React 19 with TypeScript
-- React Three Fiber (R3F) for 3D rendering
-- Three.js for WebGL graphics
-- @react-three/drei for helpers
-- @react-three/postprocessing for visual effects
-- MediaPipe for hand gesture detection
-- Tailwind CSS for styling
+**Lưu ý**: Ảnh sẽ được hiển thị theo tỷ lệ vuông (aspect-ratio: 1:1) để phù hợp với khung Polaroid.
 
-### Backend (Photo Sharing)
-- Vercel Serverless Functions
-- Cloudflare R2 (S3-compatible object storage)
-- Cloudflare KV (key-value storage)
-- AWS SDK S3 Client for R2 integration
+## 🎮 Hướng Dẫn Sử Dụng
 
-### Features
-- Hand gesture control via webcam
-- Dynamic state transitions (CHAOS ↔ FORMED)
-- Photo upload and cloud sharing
-- Temporary share links (30-day expiration)
-- Instanced rendering for performance
-- Bloom and post-processing effects
+### Khởi Động
+1. Mở ứng dụng và cho phép truy cập webcam
+2. Đảm bảo bàn tay của bạn được chiếu sáng tốt
+3. Giữ khoảng cách 40-60cm từ webcam
 
-## 🎅 Happy Holidays!
+### Điều Khiển Cơ Bản
 
-May your code be merry and bright! 🎄✨
+**Di chuyển view:**
+- Đưa một bàn tay vào trước webcam
+- Di chuyển bàn tay lên/xuống/trái/phải để điều khiển góc nhìn
+
+**Chuyển chế độ:**
+- **Mở bàn tay** (fingers extended) → Chế độ Cây Thông
+- **Nắm tay lại** (closed fist) → Chế độ Hộp Quà
+
+**Xem ảnh kỷ niệm:**
+1. Ở chế độ Hộp Quà, đưa **cả hai bàn tay** vào webcam
+2. Ảnh gần nhất sẽ hiển thị với khung Polaroid
+3. Di chuyển một tay sang trái/phải để xem ảnh tiếp theo
+
+## 🎨 Tùy Chỉnh
+
+### Thay Đổi Màu Theme
+
+Tìm và thay đổi màu vàng gold trong các file:
+- `#D4AF37` - Màu gold chính
+- `#F5E6BF` - Màu gold nhạt
+- `#C5A028` - Màu gold đậm
+
+### Thay Đổi Thông Điệp
+
+Chỉnh sửa tiêu đề trong [components/UIOverlay.tsx](components/UIOverlay.tsx#L21):
+
+```tsx
+Frohe Weihnachten, Kieu Tra!
+```
+
+### Điều Chỉnh Số Lượng Ảnh
+
+Trong [App.tsx](App.tsx#L65), thay đổi:
+
+```tsx
+const maxPhotos = 22; // Số ảnh tối đa
+```
+
+## 🎯 Performance Optimization
+
+Ứng dụng đã được tối ưu cho performance:
+- Anti-aliasing: Tắt để tăng FPS
+- DPR: Giới hạn ở [1, 2] để cân bằng chất lượng/hiệu năng
+- Error boundary: Xử lý lỗi gracefully khi tải 3D resources
+- Suspense: Lazy loading components
+
+## 🐛 Xử Lý Lỗi
+
+### Webcam không hoạt động
+- Kiểm tra quyền truy cập camera trong browser
+- Thử refresh trang
+- Kiểm tra không có ứng dụng khác đang sử dụng webcam
+
+### Ảnh không hiển thị
+- Kiểm tra ảnh đã được đặt đúng trong `public/photos/`
+- Kiểm tra tên file đúng format: `photo1.jpg`, `photo2.jpg`, etc.
+- Xem console log để biết số ảnh đã tải
+
+### Performance thấp
+- Giảm số lượng ảnh
+- Giảm kích thước file ảnh (optimize trước khi upload)
+- Thử tắt một số post-processing effects
+
+## 📝 Scripts Khác
+
+```bash
+# Tải model MediaPipe thủ công
+npm run download-model
+```
+
+## 🌟 Credits
+
+- **3D Graphics**: Three.js & React Three Fiber
+- **Hand Tracking**: Google MediaPipe
+- **Design**: Luxury gold theme inspired by traditional Christmas aesthetics
+- **Font**: Cinzel (Google Fonts)
+
+## 📄 License
+Private project - All rights reserved 
+---
+
+**Merry Christmas! 🎄✨**
+
+Được tạo với ❤️ bằng React, Three.js và MediaPipe <br>
+Được tham khảo từ resource: https://github.com/blackboxo/christmas-tree
