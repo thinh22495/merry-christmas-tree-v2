@@ -1,6 +1,7 @@
 # 🎄 Interactive Christmas Tree - Cây Thông Noel Tương Tác
 
 Một ứng dụng 3D tương tác với cây thông Noel, sử dụng công nghệ nhận diện cử chỉ bàn tay qua webcam và hiển thị album ảnh kỷ niệm theo phong cách Polaroid sang trọng.
+![alt text](thumbnail.png)
 
 ## ✨ Tính Năng Chính
 
