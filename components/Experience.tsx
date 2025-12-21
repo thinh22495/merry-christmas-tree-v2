@@ -16,70 +16,99 @@ interface ExperienceProps {
   uploadedPhotos: string[];
   twoHandsDetected: boolean;
   onClosestPhotoChange?: (photoUrl: string | null) => void;
+  zoomLevel?: number;
 }
 
-export const Experience: React.FC<ExperienceProps> = ({ mode, handPosition, uploadedPhotos, twoHandsDetected, onClosestPhotoChange }) => {
+export const Experience: React.FC<ExperienceProps> = ({
+  mode,
+  handPosition,
+  uploadedPhotos,
+  twoHandsDetected,
+  onClosestPhotoChange,
+  zoomLevel = 29
+}) => {
   const controlsRef = useRef<any>(null);
 
-  // Update camera rotation based on hand position
+  // Update camera rotation and zoom based on hand position
   useFrame((_, delta) => {
-    if (controlsRef.current && handPosition.detected) {
+    if (controlsRef.current) {
       const controls = controlsRef.current;
-      
-      // Map hand position to spherical coordinates
-      // x: 0 (left) to 1 (right) -> azimuthal angle (horizontal rotation)
-      // y: 0 (top) to 1 (bottom) -> polar angle (vertical tilt)
-      
-      // Target azimuthal angle: increased range for larger rotation
-      const targetAzimuth = (handPosition.x - 0.5) * Math.PI * 3; // Increased from 2 to 3
-      
-      // Adjust Y mapping so natural hand position gives best view
-      // Offset Y so hand at 0.4-0.5 range gives centered view
-      const adjustedY = (handPosition.y - 0.2) * 2.0; // Increased sensitivity from 1.5 to 2.0
-      const clampedY = Math.max(0, Math.min(1, adjustedY)); // Clamp to 0-1
-      
-      // Target polar angle: PI/4 to PI/1.8 (constrained vertical angle)
-      const minPolar = Math.PI / 4;
-      const maxPolar = Math.PI / 1.8;
-      const targetPolar = minPolar + clampedY * (maxPolar - minPolar);
-      
-      // Get current angles
-      const currentAzimuth = controls.getAzimuthalAngle();
-      const currentPolar = controls.getPolarAngle();
-      
-      // Calculate angle differences (handle wrapping for azimuth)
-      let azimuthDiff = targetAzimuth - currentAzimuth;
-      if (azimuthDiff > Math.PI) azimuthDiff -= Math.PI * 2;
-      if (azimuthDiff < -Math.PI) azimuthDiff += Math.PI * 2;
-      
-      // Smoothly interpolate angles
-      const lerpSpeed = 8; // Increased from 5 to 8 for faster response
-      const newAzimuth = currentAzimuth + azimuthDiff * delta * lerpSpeed;
-      const newPolar = currentPolar + (targetPolar - currentPolar) * delta * lerpSpeed;
-      
-      // Calculate new camera position in spherical coordinates
-      const radius = controls.getDistance();
-      const targetY = 4; // Tree center height
-      
-      const x = radius * Math.sin(newPolar) * Math.sin(newAzimuth);
-      const y = targetY + radius * Math.cos(newPolar);
-      const z = radius * Math.sin(newPolar) * Math.cos(newAzimuth);
-      
-      // Update camera position and target
-      controls.object.position.set(x, y, z);
-      controls.target.set(0, targetY, 0);
+
+      // Smoothly update zoom/distance
+      const currentDistance = controls.getDistance();
+      const targetDistance = zoomLevel;
+      const zoomLerpSpeed = 5;
+      const newDistance = currentDistance + (targetDistance - currentDistance) * delta * zoomLerpSpeed;
+
+      if (handPosition.detected) {
+        // Map hand position to spherical coordinates
+        // x: 0 (left) to 1 (right) -> azimuthal angle (horizontal rotation)
+        // y: 0 (top) to 1 (bottom) -> polar angle (vertical tilt)
+
+        // Target azimuthal angle: increased range for larger rotation
+        const targetAzimuth = (handPosition.x - 0.5) * Math.PI * 3; // Increased from 2 to 3
+
+        // Adjust Y mapping so natural hand position gives best view
+        // Offset Y so hand at 0.4-0.5 range gives centered view
+        const adjustedY = (handPosition.y - 0.2) * 2.0; // Increased sensitivity from 1.5 to 2.0
+        const clampedY = Math.max(0, Math.min(1, adjustedY)); // Clamp to 0-1
+
+        // Target polar angle: PI/4 to PI/1.8 (constrained vertical angle)
+        const minPolar = Math.PI / 4;
+        const maxPolar = Math.PI / 1.8;
+        const targetPolar = minPolar + clampedY * (maxPolar - minPolar);
+
+        // Get current angles
+        const currentAzimuth = controls.getAzimuthalAngle();
+        const currentPolar = controls.getPolarAngle();
+
+        // Calculate angle differences (handle wrapping for azimuth)
+        let azimuthDiff = targetAzimuth - currentAzimuth;
+        if (azimuthDiff > Math.PI) azimuthDiff -= Math.PI * 2;
+        if (azimuthDiff < -Math.PI) azimuthDiff += Math.PI * 2;
+
+        // Smoothly interpolate angles
+        const lerpSpeed = 8; // Increased from 5 to 8 for faster response
+        const newAzimuth = currentAzimuth + azimuthDiff * delta * lerpSpeed;
+        const newPolar = currentPolar + (targetPolar - currentPolar) * delta * lerpSpeed;
+
+        // Calculate new camera position in spherical coordinates
+        const radius = newDistance;
+        const targetY = 4; // Tree center height
+
+        const x = radius * Math.sin(newPolar) * Math.sin(newAzimuth);
+        const y = targetY + radius * Math.cos(newPolar);
+        const z = radius * Math.sin(newPolar) * Math.cos(newAzimuth);
+
+        // Update camera position and target
+        controls.object.position.set(x, y, z);
+        controls.target.set(0, targetY, 0);
+      } else {
+        // When hand is not detected, only update zoom
+        const currentPolar = controls.getPolarAngle();
+        const currentAzimuth = controls.getAzimuthalAngle();
+        const targetY = 4;
+
+        const x = newDistance * Math.sin(currentPolar) * Math.sin(currentAzimuth);
+        const y = targetY + newDistance * Math.cos(currentPolar);
+        const z = newDistance * Math.sin(currentPolar) * Math.cos(currentAzimuth);
+
+        controls.object.position.set(x, y, z);
+        controls.target.set(0, targetY, 0);
+      }
+
       controls.update();
     }
   });
   return (
     <>
-      <OrbitControls 
+      <OrbitControls
         ref={controlsRef}
-        enablePan={false} 
-        minPolarAngle={Math.PI / 4} 
+        enablePan={false}
+        minPolarAngle={Math.PI / 4}
         maxPolarAngle={Math.PI / 1.8}
-        minDistance={10}
-        maxDistance={30}
+        minDistance={8}
+        maxDistance={50}
         enableDamping
         dampingFactor={0.05}
         enabled={true}

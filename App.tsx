@@ -5,6 +5,8 @@ import { Loader } from '@react-three/drei';
 import { Experience } from './components/Experience';
 import { UIOverlay } from './components/UIOverlay';
 import { GestureController } from './components/GestureController';
+import { FireworksButton } from './components/FireworksButton';
+import { ZoomControls } from './components/ZoomControls';
 import { TreeMode } from './types';
 
 // Simple Error Boundary to catch 3D resource loading errors (like textures)
@@ -52,6 +54,9 @@ export default function App() {
   const [isLoadingShare, setIsLoadingShare] = useState(false);
   const [twoHandsDetected, setTwoHandsDetected] = useState(false);
   const [closestPhoto, setClosestPhoto] = useState<string | null>(null);
+  const [zoomLevel, setZoomLevel] = useState(28); // Default zoom level - xa hơn để cây nhỏ hơn ban đầu
+  const [isFireworksActive, setIsFireworksActive] = useState(false);
+  const [lockMode, setLockMode] = useState(false); // Lock mode during fireworks
 
   // Load photos from public/photos directory on mount
   useEffect(() => {
@@ -120,6 +125,16 @@ export default function App() {
     setUploadedPhotos(photos);
   };
 
+  const handleFireworksActiveChange = (isActive: boolean) => {
+    console.log('[App] Fireworks active change:', isActive);
+    setIsFireworksActive(isActive);
+    setLockMode(isActive); // Lock mode when fireworks are active, unlock when stopped
+  };
+
+  const handleZoomChange = (level: number) => {
+    setZoomLevel(level);
+  };
+
   return (
     <div className="w-full h-screen relative bg-gradient-to-b from-black via-[#001a0d] to-[#0a2f1e]">
       <ErrorBoundary>
@@ -130,18 +145,25 @@ export default function App() {
           shadows
         >
           <Suspense fallback={null}>
-            <Experience mode={mode} handPosition={handPosition} uploadedPhotos={uploadedPhotos} twoHandsDetected={twoHandsDetected} onClosestPhotoChange={handleClosestPhotoChange} />
+            <Experience
+              mode={mode}
+              handPosition={handPosition}
+              uploadedPhotos={uploadedPhotos}
+              twoHandsDetected={twoHandsDetected}
+              onClosestPhotoChange={handleClosestPhotoChange}
+              zoomLevel={zoomLevel}
+            />
           </Suspense>
         </Canvas>
       </ErrorBoundary>
-      
-      <Loader 
-        containerStyles={{ background: '#000' }} 
+
+      <Loader
+        containerStyles={{ background: '#000' }}
         innerStyles={{ width: '300px', height: '10px', background: '#333' }}
         barStyles={{ background: '#D4AF37', height: '10px' }}
         dataStyles={{ color: '#D4AF37', fontFamily: 'Cinzel' }}
       />
-      
+
       <UIOverlay
         mode={mode}
         onToggle={toggleMode}
@@ -149,6 +171,7 @@ export default function App() {
         hasPhotos={uploadedPhotos.length > 0}
         uploadedPhotos={uploadedPhotos}
         isSharedView={false}
+        isFireworksActive={isFireworksActive}
       />
       
       {/* Loading indicator for shared photos */}
@@ -161,8 +184,20 @@ export default function App() {
       )}
       
       {/* Gesture Control Module */}
-      <GestureController currentMode={mode} onModeChange={setMode} onHandPosition={handleHandPosition} onTwoHandsDetected={handleTwoHandsDetected} />
-      
+      <GestureController
+        currentMode={mode}
+        onModeChange={setMode}
+        onHandPosition={handleHandPosition}
+        onTwoHandsDetected={handleTwoHandsDetected}
+        lockMode={lockMode}
+      />
+
+      {/* Zoom Controls */}
+      <ZoomControls zoomLevel={zoomLevel} onZoomChange={handleZoomChange} />
+
+      {/* Fireworks Button - Only shows in FORMED mode */}
+      <FireworksButton mode={mode} durationMinutes={2} onActiveChange={handleFireworksActiveChange} />
+
       {/* Photo Overlay - Shows when two hands detected */}
       {closestPhoto && (
         <div className="fixed inset-0 z-40 flex items-center justify-center pointer-events-none animate-fade-in">

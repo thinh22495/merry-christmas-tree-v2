@@ -8,9 +8,10 @@ interface GestureControllerProps {
   currentMode: TreeMode;
   onHandPosition?: (x: number, y: number, detected: boolean) => void;
   onTwoHandsDetected?: (detected: boolean) => void;
+  lockMode?: boolean; // Prevents mode changes when true (e.g., during fireworks)
 }
 
-export const GestureController: React.FC<GestureControllerProps> = ({ onModeChange, currentMode, onHandPosition, onTwoHandsDetected }) => {
+export const GestureController: React.FC<GestureControllerProps> = ({ onModeChange, currentMode, onHandPosition, onTwoHandsDetected, lockMode = false }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -245,7 +246,7 @@ export const GestureController: React.FC<GestureControllerProps> = ({ onModeChan
         setGestureStatus("Detected: OPEN (Unleash)");
 
         if (openFrames.current > CONFIDENCE_THRESHOLD) {
-            if (lastModeRef.current !== TreeMode.CHAOS) {
+            if (lastModeRef.current !== TreeMode.CHAOS && !lockMode) {
                 lastModeRef.current = TreeMode.CHAOS;
                 onModeChange(TreeMode.CHAOS);
             }
@@ -259,7 +260,7 @@ export const GestureController: React.FC<GestureControllerProps> = ({ onModeChan
         setGestureStatus("Detected: CLOSED (Restore)");
 
         if (closedFrames.current > CONFIDENCE_THRESHOLD) {
-            if (lastModeRef.current !== TreeMode.FORMED) {
+            if (lastModeRef.current !== TreeMode.FORMED && !lockMode) {
                 lastModeRef.current = TreeMode.FORMED;
                 onModeChange(TreeMode.FORMED);
             }
