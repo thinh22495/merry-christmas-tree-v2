@@ -1,0 +1,44 @@
+[
+  {
+    "id": 1,
+    "title": "Duyên khởi",
+    "content": "Duyên khởi nhất thời, tình thâm ý trọng- duyên gặp khoảnh khắc hoá tình sâu nghĩa nặng. Đã không phụ cơ duyên gặp mặt, cảm ơn em đã đến bên anh!\n\nMong cho chúng ta có những trăm-năm-tháng sau này.",
+    "from": "Với yêu thương",
+    "color": "#8B0000"
+  },
+  {
+    "id": 2,
+    "title": "Pháo hoa",
+    "content": "Lỡ hẹn, không được ngắm pháo hoá cùng em. Nguyện dưới cùng bầu trời, chia sẻ cảm nhận cùng em!\n\nMong rằng những mộng tưởng, mọi ước nguyện sẽ nở rộ. Sau này, chiều tà mang ánh sáng, nắng sớm mang ánh trăng, mọi chuyện thế gian đều rực rỡ pháo hoa.",
+    "from": "Với niềm nhớ mong",
+    "color": "#006400"
+  },
+  {
+    "id": 3,
+    "title": "Bình an",
+    "content": "Mai này, mây trời vạn dặm. Sông dài núi cao, biển rộng trời lớn. Đường mới mở duyên lành. Mong em thuận lợi trăm nẻo bình an.",
+    "from": "Chúng ta mai này",
+    "color": "#1E3A8A"
+  },
+  {
+    "id": 4,
+    "title": "Hạnh phúc",
+    "content": "Bếp lửa trăm nhà, niềm vui trăm ngả, bốn mùa luân phiên.\n\nHạ nghe mưa, Thu ngắm lá vàng. Đông pha trà, Xuân lại trồng hoa.\n\nÝ là mong em hạnh phúc là lẽ tự nhiên.",
+    "from": "Luôn mong cho em",
+    "color": "#4A1C40"
+  },
+  {
+    "id": 5,
+    "title": "Niềm tin",
+    "content": "Nguyện trong mắt em luôn là ánh sáng là hy vọng. Trong tim đầy ắp yêu thương. Dẫu bước giữa nhân gian, vẫn không phụ những tháng năm rực rỡ.\n\nMong em luôn vững lòng tin, không thất vọng về thế giới.",
+    "from": "Với tất cả tình cảm",
+    "color": "#B8860B"
+  },
+  {
+    "id": 6,
+    "title": "Chúng ta",
+    "content": "Không hối tiếc vì đã thân quen. Mong sao chúng ta có thể cùng nhau bước tiếp. Anh tiếp tục tiến về bầu trời đầy sao của mình. Em tiếp tục tiến về phía mặt trời của em. \n\nHai đường đi ngược hướng, lại gặp nhau chốn trân trời. Mặt trời của em chính là vì sao cuối cùng trong bầu trời của anh. Ý là thật tốt vì trong bầu trời của anh có em, trong mặt trời của em có anh. Cùng nhau viết câu truyện trưởng thành.",
+    "from": "Chúng ta của mai này",
+    "color": "#0BB88D"
+  }
+]

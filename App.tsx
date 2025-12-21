@@ -7,6 +7,8 @@ import { UIOverlay } from './components/UIOverlay';
 import { GestureController } from './components/GestureController';
 import { FireworksButton } from './components/FireworksButton';
 import { ZoomControls } from './components/ZoomControls';
+import { LettersOverlay } from './components/LettersOverlay';
+import { GiftBox } from './components/GiftBox';
 import { TreeMode } from './types';
 
 // Simple Error Boundary to catch 3D resource loading errors (like textures)
@@ -57,6 +59,7 @@ export default function App() {
   const [zoomLevel, setZoomLevel] = useState(28); // Default zoom level - xa hơn để cây nhỏ hơn ban đầu
   const [isFireworksActive, setIsFireworksActive] = useState(false);
   const [lockMode, setLockMode] = useState(false); // Lock mode during fireworks
+  const [isGiftBoxOpen, setIsGiftBoxOpen] = useState(false); // Gift box state
 
   // Load photos from public/photos directory on mount
   useEffect(() => {
@@ -135,6 +138,10 @@ export default function App() {
     setZoomLevel(level);
   };
 
+  const handleGiftBoxToggle = (isOpen: boolean) => {
+    setIsGiftBoxOpen(isOpen);
+  };
+
   return (
     <div className="w-full h-screen relative bg-gradient-to-b from-black via-[#001a0d] to-[#0a2f1e]">
       <ErrorBoundary>
@@ -161,7 +168,7 @@ export default function App() {
         containerStyles={{ background: '#000' }}
         innerStyles={{ width: '300px', height: '10px', background: '#333' }}
         barStyles={{ background: '#D4AF37', height: '10px' }}
-        dataStyles={{ color: '#D4AF37', fontFamily: 'Cinzel' }}
+        dataStyles={{ color: '#D4AF37', fontFamily: 'Noto Serif' }}
       />
 
       <UIOverlay
@@ -196,7 +203,21 @@ export default function App() {
       <ZoomControls zoomLevel={zoomLevel} onZoomChange={handleZoomChange} />
 
       {/* Fireworks Button - Only shows in FORMED mode */}
-      <FireworksButton mode={mode} durationMinutes={2} onActiveChange={handleFireworksActiveChange} />
+      <FireworksButton mode={mode} durationMinutes={5} onActiveChange={handleFireworksActiveChange} />
+
+      {/* Gift Box - Shows when fireworks are active */}
+      <GiftBox
+        onToggle={handleGiftBoxToggle}
+        isOpen={isGiftBoxOpen}
+        isFireworksActive={isFireworksActive}
+      />
+
+      {/* Letters Overlay - Shows when fireworks are active */}
+      <LettersOverlay
+        isActive={isFireworksActive}
+        letterCount={6}
+        isGiftBoxOpen={isGiftBoxOpen}
+      />
 
       {/* Photo Overlay - Shows when two hands detected */}
       {closestPhoto && (

@@ -27,6 +27,9 @@ Sử dụng MediaPipe Hand Tracking để nhận diện và điều khiển:
 - Hiệu ứng blur, shadow và animation mượt mà
 - Responsive design phù hợp mọi kích thước màn hình
 - Được bổ sung thêm hiệu ứng đèn, tuyết rơi,...
+- Chế độ pháo hoa
+- Chế độ hộp quà
+- Chế độ lá thư
 
 ## 🛠️ Công Nghệ Sử Dụng
 
