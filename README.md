@@ -18,7 +18,7 @@ Sử dụng MediaPipe Hand Tracking để nhận diện và điều khiển:
 - Tự động tải ảnh từ thư mục `/public/photos`
 - Hiển thị ảnh theo phong cách khung Polaroid với hiệu ứng vàng gold
 - Di chuyển một tay để xem ảnh tiếp theo khi đang ở chế độ xem ảnh
-- Hỗ trợ tối đa 22 ảnh
+- Hỗ trợ nhiều ảnh (hiện tại đang default 22 ảnh)
 
 ### 🎨 Giao Diện Cao Cấp
 - Theme màu vàng gold (#D4AF37) sang trọng
@@ -124,7 +124,7 @@ npm run dev:vercel
 1. Đặt ảnh của bạn vào thư mục `public/photos/`
 2. Đặt tên file theo format: `photo1.jpg`, `photo2.jpg`, `photo3.jpg`, ...
 3. Hỗ trợ các định dạng: `.jpg`, `.jpeg`, `.png`, `.JPG`, `.JPEG`, `.PNG`
-4. Ứng dụng sẽ tự động tải tối đa 22 ảnh khi khởi động
+4. Ứng dụng sẽ tự động tải 22 ảnh khi khởi động (layout đang thiết kế 22 ảnh, có thể tăng số lượng ảnh, bạn cần điều chỉnh lại layout)
 
 **Lưu ý**: Ảnh sẽ được hiển thị theo tỷ lệ vuông (aspect-ratio: 1:1) để phù hợp với khung Polaroid.
 
