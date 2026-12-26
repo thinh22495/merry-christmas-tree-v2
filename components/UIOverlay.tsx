@@ -19,7 +19,7 @@ export const UIOverlay: React.FC<UIOverlayProps> = ({ isFireworksActive = false 
       {/* Header */}
       <header className="absolute top-8 left-1/2 transform -translate-x-1/2 flex flex-col items-center">
         <h1 className="text-3xl md:text-4xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-[#D4AF37] via-[#F5E6BF] to-[#D4AF37] font-serif drop-shadow-lg tracking-wider text-center whitespace-nowrap transition-all duration-500">
-          {isFireworksActive ? 'Frohes neues Jahr, Bông!' : 'Frohe Weihnachten, Bông!'}
+          {isFireworksActive ? 'Happy new year, Lan!' : 'Merry Christmas, Lan!'}
         </h1>
       </header>
 

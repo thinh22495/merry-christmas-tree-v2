@@ -70,7 +70,7 @@ export default function App() {
         // Try to load photos from public/photos directory
         // We'll try common photo names: photo1.jpg, photo2.jpg, etc.
         const photoUrls: string[] = [];
-        const maxPhotos = 22; // Maximum number of photos to try loading
+        const maxPhotos = 16; // Maximum number of photos to try loading
 
         for (let i = 1; i <= maxPhotos; i++) {
           // Try different extensions

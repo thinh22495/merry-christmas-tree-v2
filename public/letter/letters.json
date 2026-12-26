@@ -1,44 +1,44 @@
 [
   {
     "id": 1,
-    "title": "Duyên khởi",
-    "content": "Duyên khởi nhất thời, tình thâm ý trọng- duyên gặp khoảnh khắc hoá tình sâu nghĩa nặng. Đã không phụ cơ duyên gặp mặt, cảm ơn em đã đến bên anh!\n\nMong cho chúng ta có những trăm-năm-tháng sau này.",
-    "from": "Với yêu thương",
+    "title": "Nhìn lại",
+    "content": "Một năm nữa lại đi qua. Nhìn lại chặng đường đã qua, có những ngày rực rỡ, cũng có những ngày chẳng dễ dàng. Có những mục tiêu đã chạm tới, cũng có những điều vẫn còn dang dở.\n\nDù thế nào, cảm ơn bản thân vì đã không ngừng cố gắng, vì đã kiên trì bước tiếp ngay cả những lúc mỏi mệt. Mong rằng sau này, khi nhìn lại, ta vẫn có thể tự hào vì đã sống hết mình với những tháng năm ấy.",
+    "from": "Gửi chính mình",
     "color": "#8B0000"
   },
   {
     "id": 2,
-    "title": "Pháo hoa",
-    "content": "Lỡ hẹn, không được ngắm pháo hoá cùng em. Nguyện dưới cùng bầu trời, chia sẻ cảm nhận cùng em!\n\nMong rằng những mộng tưởng, mọi ước nguyện sẽ nở rộ. Sau này, chiều tà mang ánh sáng, nắng sớm mang ánh trăng, mọi chuyện thế gian đều rực rỡ pháo hoa.",
-    "from": "Với niềm nhớ mong",
+    "title": "Nỗ lực",
+    "content": "Có những cố gắng chẳng ai nhìn thấy, những áp lực chẳng thể nói thành lời, và những lần phải tự mình vượt qua những giới hạn tưởng chừng không thể.\n\nNhưng rồi ta vẫn ở đây, vẫn học hỏi, vẫn trưởng thành và vẫn tiến về phía trước. Mong rằng mọi nỗ lực hôm nay sẽ trở thành những thành quả xứng đáng vào ngày mai. Không cần phải nhanh hơn ai, chỉ cần tốt hơn chính mình của ngày hôm qua.",
+    "from": "Tự hào về chính mình",
     "color": "#006400"
   },
   {
     "id": 3,
-    "title": "Bình an",
-    "content": "Mai này, mây trời vạn dặm. Sông dài núi cao, biển rộng trời lớn. Đường mới mở duyên lành. Mong em thuận lợi trăm nẻo bình an.",
-    "from": "Chúng ta mai này",
+    "title": "Trưởng thành",
+    "content": "Một năm qua, có những điều đã mất đi, có những người đã rời xa, có những kỳ vọng không thành hiện thực. Nhưng đổi lại, ta học được cách bình thản trước những điều không như ý, mạnh mẽ trước khó khăn và trân trọng những gì mình đang có.\n\nMong bản thân luôn giữ được sự chân thành, sự tò mò để học hỏi và lòng can đảm để bắt đầu lại. Đường phía trước còn dài, cứ đi rồi sẽ đến.",
+    "from": "Thương lấy chính mình",
     "color": "#1E3A8A"
   },
   {
     "id": 4,
-    "title": "Hạnh phúc",
-    "content": "Bếp lửa trăm nhà, niềm vui trăm ngả, bốn mùa luân phiên.\n\nHạ nghe mưa, Thu ngắm lá vàng. Đông pha trà, Xuân lại trồng hoa.\n\nÝ là mong em hạnh phúc là lẽ tự nhiên.",
-    "from": "Luôn mong cho em",
+    "title": "Bình an",
+    "content": "Mong những ngày tháng sau này, sáng thức dậy có đủ sức khỏe, tối trở về có được bình yên. Công việc thuận lợi, những dự định dần thành hiện thực, gia đình luôn mạnh khỏe và những người thương yêu đều an lành.\n\nKhông mong cuộc đời lúc nào cũng thuận buồm xuôi gió, chỉ mong khi giông bão ghé qua, bản thân vẫn đủ vững vàng để vượt qua. Bởi sau tất cả, bình an cũng là một loại thành công.",
+    "from": "Mong điều tốt đẹp đến",
     "color": "#4A1C40"
   },
   {
     "id": 5,
-    "title": "Niềm tin",
-    "content": "Nguyện trong mắt em luôn là ánh sáng là hy vọng. Trong tim đầy ắp yêu thương. Dẫu bước giữa nhân gian, vẫn không phụ những tháng năm rực rỡ.\n\nMong em luôn vững lòng tin, không thất vọng về thế giới.",
-    "from": "Với tất cả tình cảm",
+    "title": "Ước nguyện",
+    "content": "Mong năm mới sẽ mở ra những cánh cửa mới, gặp được những cơ hội tốt, những người tử tế và những hành trình đáng nhớ.\n\nMong bản thân có đủ quyết tâm để theo đuổi điều mình muốn, đủ kiên nhẫn để chờ đợi thành quả và đủ bản lĩnh để không từ bỏ ước mơ chỉ vì những khó khăn nhất thời. Hy vọng những hạt giống đã gieo trong năm qua sẽ có ngày nở hoa.",
+    "from": "Với niềm tin phía trước",
     "color": "#B8860B"
   },
   {
     "id": 6,
-    "title": "Chúng ta",
-    "content": "Không hối tiếc vì đã thân quen. Mong sao chúng ta có thể cùng nhau bước tiếp. Anh tiếp tục tiến về bầu trời đầy sao của mình. Em tiếp tục tiến về phía mặt trời của em. \n\nHai đường đi ngược hướng, lại gặp nhau chốn trân trời. Mặt trời của em chính là vì sao cuối cùng trong bầu trời của anh. Ý là thật tốt vì trong bầu trời của anh có em, trong mặt trời của em có anh. Cùng nhau viết câu truyện trưởng thành.",
-    "from": "Chúng ta của mai này",
+    "title": "Chặng đường phía trước",
+    "content": "Một năm khép lại không phải là dấu chấm hết, mà là điểm bắt đầu cho một hành trình mới. Cảm ơn phiên bản của ngày hôm qua đã không bỏ cuộc, để phiên bản của ngày hôm nay có thêm cơ hội được sống, được trải nghiệm và được chinh phục những điều lớn lao hơn.\n\nMong rằng những năm tháng phía trước, ta vẫn giữ trong tim ngọn lửa nhiệt huyết, trong tâm trí những ước mơ và trong bước chân sự kiên định. Cứ nỗ lực, cứ tin tưởng, cứ sống thật tốt. Rồi một ngày, mọi cố gắng sẽ tìm được câu trả lời xứng đáng.\n\nChúc cho chính mình, một đời rực rỡ, vạn sự hanh thông, tâm an và lòng luôn đầy hy vọng.",
+    "from": "Từ tôi của hôm nay, gửi tôi của ngày mai",
     "color": "#0BB88D"
   }
 ]
