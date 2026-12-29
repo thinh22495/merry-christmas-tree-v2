@@ -17,7 +17,7 @@ export const GiftBox: React.FC<GiftBoxProps> = ({ onToggle, isOpen, isFireworksA
   };
 
   return (
-    <div className="fixed bottom-8 left-1/2 transform -translate-x-1/2 z-30">
+    <div className="fixed bottom-11 left-1/2 -translate-x-1/2 z-40">
       <div
         className={`relative cursor-pointer transition-all duration-300 ${
           isHovered ? 'scale-110' : 'scale-100'
@@ -26,11 +26,14 @@ export const GiftBox: React.FC<GiftBoxProps> = ({ onToggle, isOpen, isFireworksA
         onMouseLeave={() => setIsHovered(false)}
         onClick={handleClick}
       >
-        {/* Gift box base - 45% of original size */}
-        <div className="relative w-14 h-14">
+        {/* Warm aura so the present glows against the snow */}
+        <div className="absolute -inset-5 rounded-full bg-amber-400/25 blur-2xl pointer-events-none" />
+
+        {/* Gift box base */}
+        <div className="relative w-16 h-16">
           {/* Box body */}
           <div
-            className={`absolute bottom-0 w-full h-11 bg-gradient-to-br from-red-600 via-red-700 to-red-900 rounded-md shadow-2xl transition-all duration-500 ${
+            className={`absolute bottom-0 w-full h-12 bg-gradient-to-br from-red-600 via-red-700 to-red-900 rounded-md shadow-2xl transition-all duration-500 ${
               isOpen ? 'opacity-100' : 'opacity-100'
             }`}
             style={{
@@ -67,8 +70,8 @@ export const GiftBox: React.FC<GiftBoxProps> = ({ onToggle, isOpen, isFireworksA
           <div
             className={`absolute w-full h-5 bg-gradient-to-br from-red-500 via-red-600 to-red-800 rounded-md shadow-xl transition-all duration-700 ease-out ${
               isOpen
-                ? 'bottom-[54px] rotate-[-15deg] translate-x-[-9px]'
-                : 'bottom-[40px]'
+                ? 'bottom-[60px] rotate-[-15deg] translate-x-[-9px]'
+                : 'bottom-[44px]'
             }`}
             style={{
               transformOrigin: 'bottom right',
@@ -142,8 +145,8 @@ export const GiftBox: React.FC<GiftBoxProps> = ({ onToggle, isOpen, isFireworksA
         </div>
 
         {/* Instruction text */}
-        <div className="absolute -bottom-6 left-1/2 transform -translate-x-1/2 whitespace-nowrap">
-          <div className="text-yellow-400 text-xs text-center drop-shadow-lg" style={{ fontFamily: "'Noto Serif', serif" }}>
+        <div className="absolute -bottom-7 left-1/2 -translate-x-1/2 whitespace-nowrap">
+          <div className="rounded-full border border-[#ffe4b0]/25 bg-[#0a1224]/70 px-3 py-1 text-[11px] font-medium tracking-wide text-[#ffe3ad] shadow-lg backdrop-blur-md">
             {isOpen ? 'Đóng hộp quà' : 'Mở hộp quà'}
           </div>
         </div>

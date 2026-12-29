@@ -30,56 +30,43 @@ export const ZoomControls: React.FC<ZoomControlsProps> = ({
   return (
     <div className="zoom-controls">
       <button
+        type="button"
         onClick={handleZoomIn}
         className="zoom-button"
         disabled={isZoomedIn}
         title="Phóng to"
+        aria-label="Phóng to"
       >
-        <svg
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2" />
-          <path d="M11 8v6M8 11h6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-          <path d="M16 16l5 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+          <circle cx="10.5" cy="10.5" r="6.5" />
+          <path d="M10.5 7.8v5.4M7.8 10.5h5.4M15.5 15.5L20 20" />
         </svg>
       </button>
 
-      <button
-        onClick={handleZoomOut}
-        className="zoom-button"
-        disabled={isZoomedOut}
-        title="Thu nhỏ"
-      >
-        <svg
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2" />
-          <path d="M8 11h6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-          <path d="M16 16l5 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-      </button>
-
-      {/* Zoom level indicator */}
-      <div className="zoom-indicator">
+      <div className="zoom-indicator" aria-hidden="true">
         <div className="zoom-level-dots">
           {[minZoom, (minZoom + maxZoom) / 2, maxZoom].map((level, index) => (
             <div
               key={index}
-              className={`zoom-dot ${
-                Math.abs(zoomLevel - level) < 5 ? 'active' : ''
-              }`}
+              className={`zoom-dot ${Math.abs(zoomLevel - level) < 5 ? 'active' : ''}`}
             />
           ))}
         </div>
       </div>
+
+      <button
+        type="button"
+        onClick={handleZoomOut}
+        className="zoom-button"
+        disabled={isZoomedOut}
+        title="Thu nhỏ"
+        aria-label="Thu nhỏ"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+          <circle cx="10.5" cy="10.5" r="6.5" />
+          <path d="M7.8 10.5h5.4M15.5 15.5L20 20" />
+        </svg>
+      </button>
     </div>
   );
 };

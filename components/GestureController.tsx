@@ -17,12 +17,21 @@ export const GestureController: React.FC<GestureControllerProps> = ({ onModeChan
   const [isLoaded, setIsLoaded] = useState(false);
   const [gestureStatus, setGestureStatus] = useState<string>("Initializing...");
   const [handPos, setHandPos] = useState<{ x: number; y: number } | null>(null);
+  // On phones the preview starts as a compact pill so the greeting stays readable.
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(max-width: 700px)').matches;
+  });
   const lastModeRef = useRef<TreeMode>(currentMode);
+  const lockModeRef = useRef(lockMode);
+  const twoHandsActiveRef = useRef(false);
+  const twoHandsLostFramesRef = useRef(0);
   
   // Debounce logic refs
   const openFrames = useRef(0);
   const closedFrames = useRef(0);
   const CONFIDENCE_THRESHOLD = 5; // Number of consecutive frames to confirm gesture
+  const TWO_HANDS_RELEASE_FRAMES = 6; // Grace period so a one-frame miss never closes the photo
 
   useEffect(() => {
     let handLandmarker: HandLandmarker | null = null;
@@ -146,6 +155,25 @@ export const GestureController: React.FC<GestureControllerProps> = ({ onModeChan
       });
     };
 
+    // Report the two-hand photo state with release hysteresis: a brief detection drop should
+    // keep the lightbox open instead of flickering it closed and open every few frames.
+    const updateTwoHands = (handCount: number) => {
+      if (handCount >= 2) {
+        twoHandsLostFramesRef.current = 0;
+        if (!twoHandsActiveRef.current) {
+          twoHandsActiveRef.current = true;
+          onTwoHandsDetected?.(true);
+        }
+      } else if (twoHandsActiveRef.current) {
+        twoHandsLostFramesRef.current += 1;
+        if (twoHandsLostFramesRef.current > TWO_HANDS_RELEASE_FRAMES) {
+          twoHandsActiveRef.current = false;
+          twoHandsLostFramesRef.current = 0;
+          onTwoHandsDetected?.(false);
+        }
+      }
+    };
+
     const predictWebcam = () => {
       if (!handLandmarker || !videoRef.current) return;
 
@@ -154,27 +182,22 @@ export const GestureController: React.FC<GestureControllerProps> = ({ onModeChan
         const result = handLandmarker.detectForVideo(videoRef.current, startTimeMs);
 
         if (result.landmarks && result.landmarks.length > 0) {
-          // Check if two hands are detected
-          const twoHandsDetected = result.landmarks.length >= 2;
-          if (onTwoHandsDetected) {
-            onTwoHandsDetected(twoHandsDetected);
-          }
+          updateTwoHands(result.landmarks.length);
 
           // Draw all detected hands at once
           drawAllHands(result.landmarks);
           
-          // Use first hand for gesture detection
+          // Use first hand for gesture detection. While two hands are held up to browse photos,
+          // keep feeding the camera position but do not let the open palms switch tree modes.
           const landmarks = result.landmarks[0];
-          detectGesture(landmarks);
+          detectGesture(landmarks, !twoHandsActiveRef.current);
         } else {
             setGestureStatus("No hand detected");
             setHandPos(null); // Clear hand position when no hand detected
             if (onHandPosition) {
               onHandPosition(0.5, 0.5, false); // No hand detected
             }
-            if (onTwoHandsDetected) {
-              onTwoHandsDetected(false);
-            }
+            updateTwoHands(0);
             // Clear canvas when no hand detected
             if (canvasRef.current) {
               const ctx = canvasRef.current.getContext('2d');
@@ -192,7 +215,7 @@ export const GestureController: React.FC<GestureControllerProps> = ({ onModeChan
       animationFrameId = requestAnimationFrame(predictWebcam);
     };
 
-    const detectGesture = (landmarks: any[]) => {
+    const detectGesture = (landmarks: any[], allowModeChange: boolean) => {
       // 0 is Wrist
       // Tips: 8 (Index), 12 (Middle), 16 (Ring), 20 (Pinky)
       // Bases (MCP): 5, 9, 13, 17
@@ -209,6 +232,13 @@ export const GestureController: React.FC<GestureControllerProps> = ({ onModeChan
       setHandPos({ x: palmCenterX, y: palmCenterY });
       if (onHandPosition) {
         onHandPosition(palmCenterX, palmCenterY, true);
+      }
+
+      if (!allowModeChange) {
+        openFrames.current = 0;
+        closedFrames.current = 0;
+        setGestureStatus("Detected: TWO HANDS");
+        return;
       }
       
       const fingerTips = [8, 12, 16, 20];
@@ -246,7 +276,7 @@ export const GestureController: React.FC<GestureControllerProps> = ({ onModeChan
         setGestureStatus("Detected: OPEN (Unleash)");
 
         if (openFrames.current > CONFIDENCE_THRESHOLD) {
-            if (lastModeRef.current !== TreeMode.CHAOS && !lockMode) {
+            if (lastModeRef.current !== TreeMode.CHAOS && !lockModeRef.current) {
                 lastModeRef.current = TreeMode.CHAOS;
                 onModeChange(TreeMode.CHAOS);
             }
@@ -260,7 +290,7 @@ export const GestureController: React.FC<GestureControllerProps> = ({ onModeChan
         setGestureStatus("Detected: CLOSED (Restore)");
 
         if (closedFrames.current > CONFIDENCE_THRESHOLD) {
-            if (lastModeRef.current !== TreeMode.FORMED && !lockMode) {
+            if (lastModeRef.current !== TreeMode.FORMED && !lockModeRef.current) {
                 lastModeRef.current = TreeMode.FORMED;
                 onModeChange(TreeMode.FORMED);
             }
@@ -277,57 +307,107 @@ export const GestureController: React.FC<GestureControllerProps> = ({ onModeChan
 
     return () => {
       cancelAnimationFrame(animationFrameId);
+      twoHandsActiveRef.current = false;
+      twoHandsLostFramesRef.current = 0;
       if (handLandmarker) handLandmarker.close();
     };
   }, [onModeChange]);
 
-  // Sync ref with prop updates to prevent overriding in closure
+  // Sync refs with prop updates to prevent overriding in closure
   useEffect(() => {
     lastModeRef.current = currentMode;
   }, [currentMode]);
 
-  return (
-    <div className="absolute top-6 right-[8%] z-50 flex flex-col items-end pointer-events-none">
+  useEffect(() => {
+    lockModeRef.current = lockMode;
+  }, [lockMode]);
 
-      
-      {/* Camera Preview Frame */}
-      <div className="relative w-[18.75vw] h-[14.0625vw] border-2 border-[#D4AF37] rounded-lg overflow-hidden shadow-[0_0_20px_rgba(212,175,55,0.3)] bg-black">
-        {/* Decorative Lines */}
-        <div className="absolute inset-0 border border-[#F5E6BF]/20 m-1 rounded-sm z-10"></div>
-        
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
-          className={`w-full h-full object-cover transform -scale-x-100 transition-opacity duration-1000 ${isLoaded ? 'opacity-100' : 'opacity-0'}`}
-        />
-        
-        {/* Canvas for hand skeleton overlay */}
-        <canvas
-          ref={canvasRef}
-          className="absolute inset-0 w-full h-full object-cover transform -scale-x-100 pointer-events-none z-20"
-        />
-        
-        {/* Hand Position Debug */}
-        {/* {handPos && (
-          <div className="absolute top-2 left-2 text-[10px] text-[#D4AF37] bg-black/70 px-2 py-1 rounded font-mono">
-            X: {handPos.x.toFixed(2)} Y: {handPos.y.toFixed(2)}
-          </div>
-        )} */}
-        
-        {/* Hand Position Indicator */}
-        {handPos && (
-          <div 
-            className="absolute w-2 h-2 bg-[#D4AF37] rounded-full border border-white"
-            style={{
-              left: `${(1 - handPos.x) * 100}%`,
-              top: `${handPos.y * 100}%`,
-              transform: 'translate(-50%, -50%)'
-            }}
+  const statusLabel = (() => {
+    switch (gestureStatus) {
+      case 'Initializing...':
+        return 'Đang khởi động camera...';
+      case 'Waiting for hand...':
+        return 'Đưa tay trước camera';
+      case 'No hand detected':
+        return 'Chưa thấy bàn tay';
+      case 'Detected: OPEN (Unleash)':
+        return 'Bàn tay mở • Hộp quà';
+      case 'Detected: CLOSED (Restore)':
+        return 'Nắm tay • Cây thông';
+      case 'Detected: ...':
+        return 'Đang nhận diện...';
+      case 'Detected: TWO HANDS':
+        return 'Hai tay • Xem ảnh';
+      case 'Gesture control unavailable':
+        return 'Cử chỉ không khả dụng';
+      case 'Permission Denied':
+        return 'Chưa cấp quyền camera';
+      default:
+        return gestureStatus;
+    }
+  })();
+
+  return (
+    <div className="camera-dock">
+      <div className={`camera-card ${isCollapsed ? 'is-collapsed' : ''} ${isLoaded ? 'is-live' : ''}`}>
+        <div className="camera-card__viewport">
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            className="camera-card__video"
+            style={{ opacity: isLoaded ? 1 : 0 }}
           />
-        )}
-    
+
+          {!isLoaded && (
+            <div className="camera-card__skeleton">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h2L9 4h6l1.5 2h2A2.5 2.5 0 0 1 21 8.5v8A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-8z" />
+                <circle cx="12" cy="12.3" r="3.4" />
+                <path d="M4 4l16 16" />
+              </svg>
+              <span>{statusLabel}</span>
+            </div>
+          )}
+
+          <canvas ref={canvasRef} className="camera-card__canvas" />
+
+          {isLoaded && handPos && (
+            <div
+              className="camera-card__marker"
+              style={{
+                left: `${(1 - handPos.x) * 100}%`,
+                top: `${handPos.y * 100}%`,
+              }}
+            />
+          )}
+
+          {isLoaded && (
+            <div className="camera-card__badge">
+              <span className="camera-card__dot" />
+              <span>{statusLabel}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="camera-card__footer">
+          <span className="camera-card__label">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h11A2.5 2.5 0 0 1 20 8.5v7A2.5 2.5 0 0 1 17.5 18h-11A2.5 2.5 0 0 1 4 15.5v-7z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            Cử chỉ
+          </span>
+          <button
+            type="button"
+            className="camera-card__toggle"
+            onClick={() => setIsCollapsed((collapsed) => !collapsed)}
+            aria-label={isCollapsed ? 'Hiện webcam' : 'Ẩn webcam'}
+          >
+            {isCollapsed ? 'Hiện' : 'Ẩn'}
+          </button>
+        </div>
       </div>
     </div>
   );

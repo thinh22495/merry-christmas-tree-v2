@@ -1,44 +1,49 @@
-
-import React, { useState, Suspense, useEffect } from 'react';
+import React, { useCallback, useEffect, useState, Suspense } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Loader } from '@react-three/drei';
 import { Experience } from './components/Experience';
 import { UIOverlay } from './components/UIOverlay';
 import { GestureController } from './components/GestureController';
 import { FireworksButton } from './components/FireworksButton';
+import { BackgroundMusic } from './components/BackgroundMusic';
 import { ZoomControls } from './components/ZoomControls';
 import { LettersOverlay } from './components/LettersOverlay';
 import { GiftBox } from './components/GiftBox';
+import { WinterBackdrop } from './components/WinterBackdrop';
+import { PhotoStrip } from './components/PhotoStrip';
+import { PhotoLightbox } from './components/PhotoLightbox';
 import { TreeMode } from './types';
 
-// Simple Error Boundary to catch 3D resource loading errors (like textures)
-class ErrorBoundary extends React.Component<{children: React.ReactNode}, {hasError: boolean}> {
+// Error boundary so a missing 3D resource never leaves the page blank.
+class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean }> {
   constructor(props: any) {
     super(props);
     this.state = { hasError: false };
   }
 
-  static getDerivedStateFromError(error: any) {
+  static getDerivedStateFromError() {
     return { hasError: true };
   }
 
   componentDidCatch(error: any, errorInfo: any) {
-    console.error("Error loading 3D scene:", error, errorInfo);
+    console.error('Error loading 3D scene:', error, errorInfo);
   }
 
   render() {
     if (this.state.hasError) {
-      // You can customize this fallback UI
       return (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80 text-[#D4AF37] font-serif p-8 text-center">
-          <div>
-            <h2 className="text-2xl mb-2">Something went wrong</h2>
-            <p className="opacity-70">A resource failed to load (likely a missing image). Check the console for details.</p>
-            <button 
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#071021]/90 p-8 text-center font-serif text-[#ffe3b0] backdrop-blur-md">
+          <div className="max-w-md rounded-3xl border border-[#ffe3b0]/25 bg-[#0a1428]/70 p-8">
+            <h2 className="mb-2 text-2xl">Không thể tải khung cảnh 3D</h2>
+            <p className="mb-5 text-sm leading-relaxed text-[#ffe3b0]/70">
+              Một tài nguyên hình ảnh có thể chưa được tải. Hãy kiểm tra bảng điều khiển và thử lại.
+            </p>
+            <button
+              type="button"
               onClick={() => this.setState({ hasError: false })}
-              className="mt-4 px-4 py-2 border border-[#D4AF37] hover:bg-[#D4AF37] hover:text-black transition-colors"
+              className="rounded-full border border-[#ffe3b0]/50 px-5 py-2 text-sm text-[#ffe3b0] transition-colors hover:bg-[#ffe3b0] hover:text-[#2a1807]"
             >
-              Try Again
+              Thử lại
             </button>
           </div>
         </div>
@@ -51,124 +56,157 @@ class ErrorBoundary extends React.Component<{children: React.ReactNode}, {hasErr
 
 export default function App() {
   const [mode, setMode] = useState<TreeMode>(TreeMode.FORMED);
-  const [handPosition, setHandPosition] = useState<{ x: number; y: number; detected: boolean }>({ x: 0.5, y: 0.5, detected: false });
+  const [handPosition, setHandPosition] = useState<{ x: number; y: number; detected: boolean }>({
+    x: 0.5,
+    y: 0.5,
+    detected: false,
+  });
   const [uploadedPhotos, setUploadedPhotos] = useState<string[]>([]);
   const [isLoadingShare, setIsLoadingShare] = useState(false);
   const [twoHandsDetected, setTwoHandsDetected] = useState(false);
   const [closestPhoto, setClosestPhoto] = useState<string | null>(null);
-  const [zoomLevel, setZoomLevel] = useState(28); // Default zoom level - xa hơn để cây nhỏ hơn ban đầu
+  const [manualPhoto, setManualPhoto] = useState<string | null>(null);
+  const [zoomLevel, setZoomLevel] = useState(27);
   const [isFireworksActive, setIsFireworksActive] = useState(false);
-  const [lockMode, setLockMode] = useState(false); // Lock mode during fireworks
-  const [isGiftBoxOpen, setIsGiftBoxOpen] = useState(false); // Gift box state
+  const [lockMode, setLockMode] = useState(false);
+  const [isGiftBoxOpen, setIsGiftBoxOpen] = useState(false);
 
-  // Load photos from public/photos directory on mount
+  // Load the memory album from /public/photos (photo1.jpg … photo16.jpg, with extension fallbacks).
   useEffect(() => {
+    let cancelled = false;
+
     const loadPhotosFromDirectory = async () => {
       setIsLoadingShare(true);
-
       try {
-        // Try to load photos from public/photos directory
-        // We'll try common photo names: photo1.jpg, photo2.jpg, etc.
-        const photoUrls: string[] = [];
-        const maxPhotos = 16; // Maximum number of photos to try loading
+        const maxPhotos = 16;
+        const extensions = ['jpg', 'jpeg', 'png', 'JPG', 'JPEG', 'PNG'];
 
-        for (let i = 1; i <= maxPhotos; i++) {
-          // Try different extensions
-          const extensions = ['jpg', 'jpeg', 'png', 'JPG', 'JPEG', 'PNG'];
-
-          for (const ext of extensions) {
-            const photoPath = `/photos/photo${i}.${ext}`;
-
-            try {
-              // Check if the photo exists by trying to fetch it
-              const response = await fetch(photoPath, { method: 'HEAD' });
-              if (response.ok) {
-                photoUrls.push(photoPath);
-                break; // Found the photo, move to next number
+        const candidates = await Promise.all(
+          Array.from({ length: maxPhotos }, async (_, index) => {
+            const photoNumber = index + 1;
+            for (const ext of extensions) {
+              const photoPath = `/photos/photo${photoNumber}.${ext}`;
+              try {
+                const response = await fetch(photoPath, { method: 'HEAD' });
+                if (response.ok) return photoPath;
+              } catch {
+                // Try the next extension.
               }
-            } catch {
-              // Photo doesn't exist, continue to next extension
             }
-          }
-        }
+            return null;
+          })
+        );
 
-        if (photoUrls.length > 0) {
-          console.log(`Loaded ${photoUrls.length} photos from directory`);
+        const photoUrls = candidates.filter((url): url is string => Boolean(url));
+        if (!cancelled) {
+          if (photoUrls.length > 0) {
+            console.log(`Loaded ${photoUrls.length} photos from directory`);
+          } else {
+            console.log('No photos found in /photos directory');
+          }
           setUploadedPhotos(photoUrls);
-        } else {
-          console.log('No photos found in /photos directory');
         }
       } catch (error) {
         console.error('Error loading photos from directory:', error);
       } finally {
-        setIsLoadingShare(false);
+        if (!cancelled) setIsLoadingShare(false);
       }
     };
 
     loadPhotosFromDirectory();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const toggleMode = () => {
+  const toggleMode = useCallback(() => {
     setMode((prev) => (prev === TreeMode.FORMED ? TreeMode.CHAOS : TreeMode.FORMED));
-  };
+  }, []);
 
-  const handleHandPosition = (x: number, y: number, detected: boolean) => {
+  const handleHandPosition = useCallback((x: number, y: number, detected: boolean) => {
     setHandPosition({ x, y, detected });
-  };
+  }, []);
 
-  const handleTwoHandsDetected = (detected: boolean) => {
+  const handleTwoHandsDetected = useCallback((detected: boolean) => {
     setTwoHandsDetected(detected);
-  };
+  }, []);
 
-  const handleClosestPhotoChange = (photoUrl: string | null) => {
+  const handleClosestPhotoChange = useCallback((photoUrl: string | null) => {
     setClosestPhoto(photoUrl);
-  };
+  }, []);
 
-  const handlePhotosUpload = (photos: string[]) => {
+  const handlePhotoSelect = useCallback((photoUrl: string) => {
+    setManualPhoto(photoUrl);
+  }, []);
+
+  const handlePhotosUpload = useCallback((photos: string[]) => {
     setUploadedPhotos(photos);
-  };
+  }, []);
 
-  const handleFireworksActiveChange = (isActive: boolean) => {
-    console.log('[App] Fireworks active change:', isActive);
+  const handleFireworksActiveChange = useCallback((isActive: boolean) => {
     setIsFireworksActive(isActive);
-    setLockMode(isActive); // Lock mode when fireworks are active, unlock when stopped
-  };
+    setLockMode(isActive);
+  }, []);
 
-  const handleZoomChange = (level: number) => {
+  const handleZoomChange = useCallback((level: number) => {
     setZoomLevel(level);
-  };
+  }, []);
 
-  const handleGiftBoxToggle = (isOpen: boolean) => {
+  const handleGiftBoxToggle = useCallback((isOpen: boolean) => {
     setIsGiftBoxOpen(isOpen);
-  };
+  }, []);
+
+  const handleClosePhoto = useCallback(() => {
+    setManualPhoto(null);
+    setClosestPhoto(null);
+  }, []);
+
+  const handleOpenAlbum = useCallback(() => {
+    if (uploadedPhotos.length > 0) setManualPhoto(uploadedPhotos[0]);
+  }, [uploadedPhotos]);
+
+  const activePhoto = manualPhoto ?? closestPhoto;
+
+  // Cap the render resolution: the painterly scene still reads crisp, with far fewer pixels to shade.
+  const canvasDpr = React.useMemo<[number, number]>(() => {
+    if (typeof window === 'undefined') return [1, 1.5];
+    return window.matchMedia('(max-width: 700px)').matches ? [1, 1.2] : [1, 1.5];
+  }, []);
 
   return (
-    <div className="w-full h-screen relative bg-gradient-to-b from-black via-[#001a0d] to-[#0a2f1e]">
-      <ErrorBoundary>
-        <Canvas
-          dpr={[1, 2]}
-          camera={{ position: [0, 4, 20], fov: 45 }}
-          gl={{ antialias: false, stencil: false, alpha: false }}
-          shadows
-        >
-          <Suspense fallback={null}>
-            <Experience
-              mode={mode}
-              handPosition={handPosition}
-              uploadedPhotos={uploadedPhotos}
-              twoHandsDetected={twoHandsDetected}
-              onClosestPhotoChange={handleClosestPhotoChange}
-              zoomLevel={zoomLevel}
-            />
-          </Suspense>
-        </Canvas>
-      </ErrorBoundary>
+    <div className="app-shell">
+      {/* Hand-painted winter night backdrop (CSS + SVG, no external asset needed) */}
+      <WinterBackdrop />
+
+      {/* Interactive 3D scene — transparent so the winter painting glows through */}
+      <div className="scene-layer">
+        <ErrorBoundary>
+          <Canvas
+            dpr={canvasDpr}
+            camera={{ position: [0, 9, 24], fov: 42, near: 0.1, far: 150 }}
+            gl={{ antialias: false, alpha: true, stencil: false, depth: true, powerPreference: 'high-performance' }}
+            shadows="percentage"
+          >
+            <Suspense fallback={null}>
+              <Experience
+                mode={mode}
+                handPosition={handPosition}
+                uploadedPhotos={uploadedPhotos}
+                twoHandsDetected={twoHandsDetected}
+                onClosestPhotoChange={handleClosestPhotoChange}
+                onPhotoSelect={handlePhotoSelect}
+                zoomLevel={zoomLevel}
+              />
+            </Suspense>
+          </Canvas>
+        </ErrorBoundary>
+      </div>
 
       <Loader
-        containerStyles={{ background: '#000' }}
-        innerStyles={{ width: '300px', height: '10px', background: '#333' }}
-        barStyles={{ background: '#D4AF37', height: '10px' }}
-        dataStyles={{ color: '#D4AF37', fontFamily: 'Noto Serif' }}
+        containerStyles={{ background: 'rgba(5, 9, 22, 0.78)' }}
+        innerStyles={{ width: '260px', height: '4px', background: 'rgba(255, 227, 173, 0.16)', borderRadius: '999px' }}
+        barStyles={{ background: 'linear-gradient(90deg, #f3c273, #ffe7b3)', height: '4px', borderRadius: '999px' }}
+        dataStyles={{ color: '#ffe3b0', fontFamily: 'Noto Serif' }}
       />
 
       <UIOverlay
@@ -179,18 +217,17 @@ export default function App() {
         uploadedPhotos={uploadedPhotos}
         isSharedView={false}
         isFireworksActive={isFireworksActive}
+        isLocked={lockMode}
       />
-      
-      {/* Loading indicator for shared photos */}
+
       {isLoadingShare && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/80">
-          <div className="text-[#D4AF37] font-serif text-xl">
-            Đang tải ảnh ...
-          </div>
+        <div className="album-loading">
+          <span className="album-loading__spinner" />
+          <span>Đang tải album ảnh...</span>
         </div>
       )}
-      
-      {/* Gesture Control Module */}
+
+      {/* Gesture control (optional webcam) */}
       <GestureController
         currentMode={mode}
         onModeChange={setMode}
@@ -199,54 +236,41 @@ export default function App() {
         lockMode={lockMode}
       />
 
-      {/* Zoom Controls */}
+      {/* Zoom controls */}
       <ZoomControls zoomLevel={zoomLevel} onZoomChange={handleZoomChange} />
 
-      {/* Fireworks Button - Only shows in FORMED mode */}
+      {/* Fireworks button — only shown in FORMED mode */}
       <FireworksButton mode={mode} durationMinutes={5} onActiveChange={handleFireworksActiveChange} />
 
-      {/* Gift Box - Shows when fireworks are active */}
-      <GiftBox
-        onToggle={handleGiftBoxToggle}
-        isOpen={isGiftBoxOpen}
-        isFireworksActive={isFireworksActive}
-      />
+      {/* Warm music-box carol on entry (starts after the first gesture if autoplay is blocked) */}
+      <BackgroundMusic />
 
-      {/* Letters Overlay - Shows when fireworks are active */}
-      <LettersOverlay
-        isActive={isFireworksActive}
-        letterCount={6}
-        isGiftBoxOpen={isGiftBoxOpen}
-      />
+      {/* Gift box + letters shown while fireworks are active */}
+      <GiftBox onToggle={handleGiftBoxToggle} isOpen={isGiftBoxOpen} isFireworksActive={isFireworksActive} />
+      <LettersOverlay isActive={isFireworksActive} letterCount={6} isGiftBoxOpen={isGiftBoxOpen} />
 
-      {/* Photo Overlay - Shows when two hands detected */}
-      {closestPhoto && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center pointer-events-none animate-fade-in">
-          {/* Semi-transparent backdrop */}
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm"></div>
-          
-          {/* Polaroid frame with photo */}
-          <div className="relative z-50 transform transition-all duration-500 ease-out animate-scale-in">
-            {/* Polaroid container */}
-            <div className="bg-white p-4 pb-8 shadow-2xl" style={{ width: '60vmin', maxWidth: '600px' }}>
-              {/* Gold clip at top */}
-              <div className="absolute top-0 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-12 h-6 bg-gradient-to-b from-[#D4AF37] to-[#C5A028] rounded-sm shadow-lg"></div>
-              
-              {/* Photo */}
-              <img 
-                src={closestPhoto} 
-                alt="Selected Memory" 
-                className="w-full aspect-square object-cover"
-              />
-              
-              {/* Text label */}
-              <div className="text-center mt-4 font-serif text-gray-700 text-lg">
-                Những khoảnh khắc hạnh phúc
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* Photo album strip — tap any memory to open it, or click photos on the tree */}
+      <PhotoStrip photos={uploadedPhotos} hidden={isFireworksActive} onSelect={handlePhotoSelect} />
+
+      {/* Compact album button for phones/tablets where the rail is hidden */}
+      {uploadedPhotos.length > 0 && !isFireworksActive && (
+        <button type="button" className="album-fab" onClick={handleOpenAlbum} aria-label="Mở album kỷ niệm">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3.5" y="5.5" width="17" height="13" rx="2.4" />
+            <circle cx="8.6" cy="10.2" r="1.4" />
+            <path d="M4.5 16.5l4.4-4 3.2 2.8 2.9-2.5 4.5 3.9" />
+          </svg>
+          Album
+        </button>
       )}
+
+      {/* Fullscreen memory lightbox (webcam two-hand gesture or manual selection) */}
+      <PhotoLightbox
+        photos={uploadedPhotos}
+        activePhoto={activePhoto}
+        onClose={handleClosePhoto}
+        onSelect={handlePhotoSelect}
+      />
     </div>
   );
 }

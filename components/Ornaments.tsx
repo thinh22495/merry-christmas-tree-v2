@@ -1,475 +1,600 @@
-import React, { useMemo, useRef, useState, useLayoutEffect } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TreeMode } from '../types';
+import {
+  TREE_TIERS,
+  getTierProfile,
+  tierSurfacePoint,
+  treeOuterRadiusAt,
+} from './treeShape';
 
 interface OrnamentsProps {
   mode: TreeMode;
   count: number;
 }
 
-type OrnamentType = 'ball' | 'gift' | 'light' | 'blueLight' | 'redParticle' | 'snowflake';
+type LightColorName = 'warm' | 'amber' | 'ruby' | 'ice' | 'emerald' | 'violet';
 
-interface InstanceData {
-  chaosPos: THREE.Vector3;
-  targetPos: THREE.Vector3;
-  type: OrnamentType;
+interface BallData {
+  chaos: THREE.Vector3;
+  target: THREE.Vector3;
+  current: THREE.Vector3;
   color: THREE.Color;
   scale: number;
   speed: number;
-  rotationOffset: THREE.Euler;
-  orbitRadius?: number;
-  orbitSpeed?: number;
-  orbitHeight?: number;
-  fallSpeed?: number;
-  horizontalDrift?: number;
-  resetHeight?: number;
+  phase: number;
 }
 
+interface GiftData {
+  chaos: THREE.Vector3;
+  target: THREE.Vector3;
+  current: THREE.Vector3;
+  color: THREE.Color;
+  ribbonColor: THREE.Color;
+  scale: number;
+  speed: number;
+  phase: number;
+}
+
+interface BowData {
+  chaos: THREE.Vector3;
+  target: THREE.Vector3;
+  current: THREE.Vector3;
+  facing: THREE.Quaternion;
+  color: THREE.Color;
+  scale: number;
+  speed: number;
+  phase: number;
+}
+
+interface LightData {
+  chaos: THREE.Vector3;
+  target: THREE.Vector3;
+  current: THREE.Vector3;
+  color: THREE.Color;
+  scale: number;
+  speed: number;
+  phase: number;
+}
+
+const LIGHT_COLORS: Record<LightColorName, [number, number, number]> = {
+  warm: [2.9, 1.72, 0.72],
+  amber: [3.0, 1.15, 0.36],
+  ruby: [2.8, 0.52, 0.42],
+  ice: [1.25, 1.9, 2.75],
+  emerald: [0.72, 2.45, 1.3],
+  violet: [1.85, 0.9, 2.95],
+};
+
+const createRandom = (initialSeed: number) => {
+  let seed = initialSeed;
+  return () => {
+    seed += 0x6d2b79f5;
+    let t = seed;
+    t = Math.imul(t ^ (t >>> 15), 1 | t);
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+const randomSpherePoint = (random: () => number, minR: number, maxR: number, lift = 6) => {
+  const r = minR + random() * (maxR - minR);
+  const theta = random() * Math.PI * 2;
+  const phi = Math.acos(2 * random() - 1);
+  return new THREE.Vector3(
+    r * Math.sin(phi) * Math.cos(theta),
+    r * Math.sin(phi) * Math.sin(theta) + lift,
+    r * Math.cos(phi)
+  );
+};
+
+const BALL_PALETTE: Record<string, string> = {
+  ruby: '#b91c32',
+  scarlet: '#d2372f',
+  gold: '#e2ad42',
+  champagne: '#f5e2bd',
+  copper: '#c06a34',
+  emerald: '#0f8a63',
+  pine: '#1c6b4a',
+  teal: '#1b8a8f',
+  blue: '#2a56a8',
+  sapphire: '#1f3f8f',
+  violet: '#7d4bb0',
+  lilac: '#b58ad6',
+  berry: '#9c2150',
+  rose: '#e09aa0',
+  coral: '#e86a5a',
+  ivory: '#fff1d6',
+  silver: '#cfd9e6',
+};
+
+/** Weighted colour rhythm repeated around every tier so no hue clumps on one side. */
+const BALL_CYCLE = [
+  'ruby', 'gold', 'emerald', 'champagne', 'scarlet', 'sapphire', 'gold', 'rose',
+  'copper', 'teal', 'ruby', 'violet', 'gold', 'pine', 'coral', 'blue',
+  'berry', 'gold', 'lilac', 'ruby', 'emerald', 'ivory', 'scarlet', 'silver',
+];
+
+const GIFT_PALETTE = [
+  '#b22032', '#1b6046', '#d9b56a', '#77243f', '#274b8c',
+  '#c8542f', '#2f8a80', '#84408f', '#efe0c2', '#b8324a',
+];
+
+const RIBBON_PALETTE = ['#f3cf7f', '#fff1d0', '#d7deea', '#e36a5c', '#9fe3cf'];
+
+const BOW_PALETTE = [
+  '#eac36a', '#c22e3c', '#f7ead2', '#2f9077', '#3d5fbd',
+  '#e6a0a8', '#c06a34', '#9a63c4', '#248f95',
+];
+
+/** A warm strand with evenly dotted jewel-tone accents for a classic colourful glow. */
+const LIGHT_PATTERN: LightColorName[] = [
+  'warm', 'amber', 'emerald', 'warm', 'ruby', 'warm', 'ice', 'warm', 'violet', 'amber',
+  'warm', 'warm', 'ruby', 'emerald', 'warm', 'ice', 'amber', 'warm', 'violet', 'warm',
+];
+
+/**
+ * A stylised ribbon bow facing +Z: two puffed loops, a centre knot and two trailing tails.
+ * Merged once so every bow on the tree shares one instanced draw call.
+ */
+const createBowGeometry = () => {
+  const loop = (side: number) => {
+    const g = new THREE.TorusGeometry(0.3, 0.115, 6, 12);
+    g.scale(1.18, 0.86, 0.62);
+    g.rotateY(side * -0.32);
+    g.translate(side * 0.36, 0.06, 0.02);
+    return g;
+  };
+
+  const knot = new THREE.SphereGeometry(0.145, 8, 6);
+  knot.scale(0.95, 0.95, 0.85);
+  knot.translate(0, 0.02, 0.12);
+
+  const tail = (side: number) => {
+    const g = new THREE.BoxGeometry(0.125, 0.5, 0.05);
+    g.rotateZ(side * 0.5);
+    g.translate(side * 0.22, -0.3, 0.03);
+    return g;
+  };
+
+  const merged = mergeGeometries([loop(-1), loop(1), knot, tail(-1), tail(1)], false);
+  return merged ?? new THREE.TorusGeometry(0.28, 0.11, 6, 12);
+};
+
 export const Ornaments: React.FC<OrnamentsProps> = ({ mode, count }) => {
-  // We use 6 separate InstancedMeshes for different geometries/materials to reduce draw calls
-  // but allow unique shapes.
   const ballsRef = useRef<THREE.InstancedMesh>(null);
+  const capsRef = useRef<THREE.InstancedMesh>(null);
   const giftsRef = useRef<THREE.InstancedMesh>(null);
+  const ribbonsHRef = useRef<THREE.InstancedMesh>(null);
+  const ribbonsVRef = useRef<THREE.InstancedMesh>(null);
+  const bowsRef = useRef<THREE.InstancedMesh>(null);
   const lightsRef = useRef<THREE.InstancedMesh>(null);
-  const blueLightsRef = useRef<THREE.InstancedMesh>(null);
-  const redParticlesRef = useRef<THREE.InstancedMesh>(null);
-  const snowflakesRef = useRef<THREE.InstancedMesh>(null);
-  
+  const garlandRef = useRef<THREE.Mesh>(null);
+
   const dummy = useMemo(() => new THREE.Object3D(), []);
+  const upVector = useMemo(() => new THREE.Vector3(0, 1, 0), []);
+  const radialVector = useMemo(() => new THREE.Vector3(), []);
+  const quaternion = useMemo(() => new THREE.Quaternion(), []);
+  const bowRight = useMemo(() => new THREE.Vector3(), []);
+  const bowBasis = useMemo(() => new THREE.Matrix4(), []);
+  const wobble = useMemo(() => new THREE.Quaternion(), []);
+  const wobbleEuler = useMemo(() => new THREE.Euler(), []);
 
-  // Generate data once
-  const { ballsData, giftsData, lightsData, blueLightsData, redParticlesData, snowflakesData } = useMemo(() => {
-    const _balls: InstanceData[] = [];
-    const _gifts: InstanceData[] = [];
-    const _lights: InstanceData[] = [];
-    const _blueLights: InstanceData[] = [];
-    const _redParticles: InstanceData[] = [];
-    const _snowflakes: InstanceData[] = [];
+  const bowGeometry = useMemo(() => createBowGeometry(), []);
 
-    const height = 11; // Slightly smaller than foliage
-    const maxRadius = 4.5;
-    
-    // Luxury Colors
-    const gold = new THREE.Color("#D4AF37");
-    const red = new THREE.Color("#8B0000"); // Dark Velvet Red
-    const emerald = new THREE.Color("#004422");
-    const whiteGold = new THREE.Color("#F5E6BF");
-    
-    const palette = [gold, red, gold, whiteGold];
+  const { ballsData, giftsData, bowsData, lightsData, garlandGeometry } = useMemo(() => {
+    const random = createRandom(987654321);
 
-    for (let i = 0; i < count; i++) {
-      const rnd = Math.random();
-      let type: OrnamentType = 'ball'; // 50% balls (0-0.5)
-      if (rnd >= 0.5 && rnd < 0.8) type = 'gift'; // 30% gifts (0.5-0.8)
-      if (rnd >= 0.8 && rnd < 0.9) type = 'light'; // 10% yellow lights (0.8-0.9)
-      if (rnd >= 0.9) type = 'blueLight'; // 10% blue lights (0.9-1.0)
+    // ---------- Glass & metallic baubles ----------
+    // One hero bauble per scalloped bough ridge plus a petite jewel tucked into each valley,
+    // tier by tier, so colour and sparkle stay even all the way around the tree.
+    const balls: BallData[] = [];
+    for (let tier = 0; tier < TREE_TIERS; tier++) {
+      const profile = getTierProfile(tier);
+      const sizeScale = 0.6 + 0.4 * Math.min(1, profile.R / 4.6);
+      const period = (Math.PI * 2) / profile.lobes;
 
-      // 1. Target Position (Spiral with heavy density at bottom)
-      // Use power function to bias distribution toward bottom (lower yNorm values)
-      const yNorm = Math.pow(Math.random(), 2.5); // Heavy concentration at bottom
-      const y = yNorm * height + 0.5;
-      const rScale = (1 - yNorm);
-      const theta = y * 10 + Math.random() * Math.PI * 2; // Wind around
+      for (let j = 0; j < profile.lobes; j++) {
+        const theta = profile.phase + j * period;
+        const atRim = tierSurfacePoint(profile, theta, 0.92);
+        const statement = (j * 2 + tier) % 5 === 0;
+        const scale = (statement ? 0.2 + random() * 0.045 : 0.112 + random() * 0.036) * sizeScale;
+        const radius = atRim.radius + scale * 0.35 + 0.05;
+        const colorName = BALL_CYCLE[(j + tier * 5) % BALL_CYCLE.length];
 
-      // Push ornaments closer to the foliage for better coverage
-      const r = maxRadius * rScale * 1 + (Math.random() * 0.5);
-      
-      const targetPos = new THREE.Vector3(
-        r * Math.cos(theta),
-        y,
-        r * Math.sin(theta)
-      );
+        balls.push({
+          chaos: randomSpherePoint(random, 12, 24),
+          target: new THREE.Vector3(
+            Math.cos(theta) * radius,
+            atRim.y - 0.045 - scale * 0.22,
+            Math.sin(theta) * radius
+          ),
+          current: randomSpherePoint(random, 12, 24),
+          color: new THREE.Color(BALL_PALETTE[colorName]),
+          scale,
+          speed: 0.9 + random() * 0.8,
+          phase: random(),
+        });
 
-      // 2. Chaos Position
-      const cR = 15 + Math.random() * 15;
-      const cTheta = Math.random() * Math.PI * 2;
-      const cPhi = Math.acos(2 * Math.random() - 1);
-      const chaosPos = new THREE.Vector3(
-        cR * Math.sin(cPhi) * Math.cos(cTheta),
-        cR * Math.sin(cPhi) * Math.sin(cTheta) + 5,
-        cR * Math.cos(cPhi)
-      );
+        // Petite valley bauble hanging from the higher valley rim between two ridges.
+        const valleyTheta = profile.phase + (j + 0.5) * period;
+        const atValley = tierSurfacePoint(profile, valleyTheta, 0.985);
+        const valleyScale = (0.062 + random() * 0.034) * sizeScale;
+        const valleyRadius = atValley.radius + valleyScale * 0.4 + 0.04;
+        const valleyColor = BALL_CYCLE[(j * 3 + tier * 7 + 4) % BALL_CYCLE.length];
 
-      const scale = (type === 'light' || type === 'blueLight') ? 0.1 : (0.13 + Math.random() * 0.08);
-      let color: THREE.Color;
-      if (type === 'light') {
-        color = new THREE.Color("#FFFFAA"); // Yellow light
-      } else if (type === 'blueLight') {
-        color = new THREE.Color("#4488FF"); // Blue light
-      } else {
-        color = palette[Math.floor(Math.random() * palette.length)];
+        balls.push({
+          chaos: randomSpherePoint(random, 12, 24),
+          target: new THREE.Vector3(
+            Math.cos(valleyTheta) * valleyRadius,
+            atValley.y - 0.02 - valleyScale * 0.2,
+            Math.sin(valleyTheta) * valleyRadius
+          ),
+          current: randomSpherePoint(random, 12, 24),
+          color: new THREE.Color(BALL_PALETTE[valleyColor]),
+          scale: valleyScale,
+          speed: 0.95 + random() * 0.8,
+          phase: random(),
+        });
       }
-
-      const data: InstanceData = {
-        chaosPos,
-        targetPos,
-        type,
-        color,
-        scale,
-        speed: 0.5 + Math.random() * 1.5, // Random speed for physics feel
-        rotationOffset: new THREE.Euler(Math.random() * Math.PI, Math.random() * Math.PI, 0)
-      };
-
-      if (type === 'ball') _balls.push(data);
-      else if (type === 'gift') _gifts.push(data);
-      else if (type === 'light') _lights.push(data);
-      else if (type === 'blueLight') _blueLights.push(data);
     }
 
-    // ============ RED PARTICLES CONFIG ============
-    // Hạt sáng màu đỏ bay xung quanh cây thông
-    const RED_PARTICLE_COUNT = 50; // Số lượng hạt đỏ (có thể điều chỉnh)
-    const RED_ORBIT_RADIUS_MIN = 2; // Bán kính quỹ đạo tối thiểu
-    const RED_ORBIT_RADIUS_MAX = 6; // Bán kính quỹ đạo tối đa
-    const RED_HEIGHT_MIN = 0; // Độ cao tối thiểu
-    const RED_HEIGHT_MAX = 8; // Độ cao tối đa
-    const RED_ORBIT_SPEED_MIN = 0.3; // Tốc độ bay tối thiểu
-    const RED_ORBIT_SPEED_MAX = 0.8; // Tốc độ bay tối đa
-    // ============================================
+    // ---------- Tiny wrapped gift boxes ----------
+    // Five per tier nestled in the valleys between ridges, evenly spaced around the cone and
+    // tied with mixed-colour ribbons.
+    const gifts: GiftData[] = [];
+    const giftsPerTier = 5;
+    let giftIndex = 0;
+    for (let tier = 0; tier < TREE_TIERS; tier++) {
+      const profile = getTierProfile(tier);
+      const sizeScale = 0.62 + 0.38 * Math.min(1, profile.R / 4.6);
+      const period = (Math.PI * 2) / profile.lobes;
 
-    for (let i = 0; i < RED_PARTICLE_COUNT; i++) {
-      const orbitRadius = RED_ORBIT_RADIUS_MIN + Math.random() * (RED_ORBIT_RADIUS_MAX - RED_ORBIT_RADIUS_MIN);
-      const orbitHeight = RED_HEIGHT_MIN + Math.random() * (RED_HEIGHT_MAX - RED_HEIGHT_MIN);
-      const orbitSpeed = RED_ORBIT_SPEED_MIN + Math.random() * (RED_ORBIT_SPEED_MAX - RED_ORBIT_SPEED_MIN);
-      const startAngle = Math.random() * Math.PI * 2;
+      for (let m = 0; m < giftsPerTier; m++) {
+        const valleyIndex =
+          Math.floor(((m + 0.5) / giftsPerTier) * profile.lobes + tier * 0.37) % profile.lobes;
+        const theta = profile.phase + (valleyIndex + 0.5) * period;
+        const atValley = tierSurfacePoint(profile, theta, 0.92);
+        const scale = (0.17 + random() * 0.085) * sizeScale;
+        const radius = atValley.radius + 0.1 + scale * 0.25;
 
-      // Initial position in orbit
-      const targetPos = new THREE.Vector3(
-        Math.cos(startAngle) * orbitRadius,
-        orbitHeight,
-        Math.sin(startAngle) * orbitRadius
-      );
-
-      // Chaos position (same as other ornaments)
-      const cR = 15 + Math.random() * 15;
-      const cTheta = Math.random() * Math.PI * 2;
-      const cPhi = Math.acos(2 * Math.random() - 1);
-      const chaosPos = new THREE.Vector3(
-        cR * Math.sin(cPhi) * Math.cos(cTheta),
-        cR * Math.sin(cPhi) * Math.sin(cTheta) + 5,
-        cR * Math.cos(cPhi)
-      );
-
-      const particleData: InstanceData = {
-        chaosPos,
-        targetPos,
-        type: 'redParticle',
-        color: new THREE.Color("#FF3333"), // Bright red
-        scale: 0.08 + Math.random() * 0.05,
-        speed: 0.5 + Math.random() * 1.0,
-        rotationOffset: new THREE.Euler(0, 0, 0),
-        orbitRadius,
-        orbitSpeed,
-        orbitHeight
-      };
-
-      _redParticles.push(particleData);
+        gifts.push({
+          chaos: randomSpherePoint(random, 13, 25),
+          target: new THREE.Vector3(Math.cos(theta) * radius, atValley.y - 0.02, Math.sin(theta) * radius),
+          current: randomSpherePoint(random, 13, 25),
+          color: new THREE.Color(GIFT_PALETTE[(giftIndex * 3 + tier) % GIFT_PALETTE.length]),
+          ribbonColor: new THREE.Color(RIBBON_PALETTE[(giftIndex + tier * 2) % RIBBON_PALETTE.length]),
+          scale,
+          speed: 0.85 + random() * 0.7,
+          phase: random(),
+        });
+        giftIndex++;
+      }
     }
 
-    // ============ SNOWFLAKES CONFIG ============
-    // Bông tuyết rơi từ trên xuống
-    const SNOWFLAKE_COUNT = 100; // Số lượng bông tuyết (có thể điều chỉnh)
-    const SNOWFLAKE_SPAWN_RADIUS = 15; // Bán kính khu vực sinh bông tuyết
-    const SNOWFLAKE_SPAWN_HEIGHT_MIN = 15; // Độ cao sinh bông tuyết tối thiểu
-    const SNOWFLAKE_SPAWN_HEIGHT_MAX = 25; // Độ cao sinh bông tuyết tối đa
-    const SNOWFLAKE_FALL_SPEED_MIN = 0.3; // Tốc độ rơi tối thiểu
-    const SNOWFLAKE_FALL_SPEED_MAX = 0.8; // Tốc độ rơi tối đa
-    const SNOWFLAKE_DRIFT_MIN = -0.5; // Độ lệch ngang tối thiểu (âm = sang trái)
-    const SNOWFLAKE_DRIFT_MAX = 0.5; // Độ lệch ngang tối đa (dương = sang phải)
-    const SNOWFLAKE_SCALE_MIN = 0.05; // Kích thước tối thiểu
-    const SNOWFLAKE_SCALE_MAX = 0.15; // Kích thước tối đa
-    const SNOWFLAKE_GROUND_LEVEL = -2; // Độ cao mặt đất (khi chạm đất sẽ reset)
-    // ============================================
+    // ---------- Ribbon bows pinned to the bough ridges ----------
+    // Four per tier, facing outward from the ridge tips so they read as jaunty hand-tied bows.
+    const bows: BowData[] = [];
+    const bowsPerTier = 4;
+    let bowIndex = 0;
+    for (let tier = 0; tier < TREE_TIERS; tier++) {
+      const profile = getTierProfile(tier);
+      const sizeScale = 0.62 + 0.38 * Math.min(1, profile.R / 4.6);
+      const period = (Math.PI * 2) / profile.lobes;
 
-    for (let i = 0; i < SNOWFLAKE_COUNT; i++) {
-      // Random spawn position in a circle above the scene
-      const spawnAngle = Math.random() * Math.PI * 2;
-      const spawnRadius = Math.random() * SNOWFLAKE_SPAWN_RADIUS;
-      const spawnHeight = SNOWFLAKE_SPAWN_HEIGHT_MIN + Math.random() * (SNOWFLAKE_SPAWN_HEIGHT_MAX - SNOWFLAKE_SPAWN_HEIGHT_MIN);
+      for (let m = 0; m < bowsPerTier; m++) {
+        const ridgeIndex =
+          Math.round(((m + 0.5) / bowsPerTier) * profile.lobes + tier * 0.61) % profile.lobes;
+        const theta = profile.phase + ridgeIndex * period;
+        const atRidge = tierSurfacePoint(profile, theta, 0.99);
+        const scale = (0.2 + random() * 0.06) * sizeScale;
+        const radius = atRidge.radius + 0.05 + scale * 0.35;
 
-      // Start position with random offset to create continuous falling effect
-      const initialY = spawnHeight - Math.random() * (spawnHeight - SNOWFLAKE_GROUND_LEVEL);
+        radialVector.set(Math.cos(theta), 0, Math.sin(theta));
+        bowRight.crossVectors(upVector, radialVector).normalize();
+        bowBasis.makeBasis(bowRight, upVector, radialVector);
 
-      const targetPos = new THREE.Vector3(
-        Math.cos(spawnAngle) * spawnRadius,
-        initialY,
-        Math.sin(spawnAngle) * spawnRadius
-      );
-
-      // Chaos position (same as other ornaments)
-      const cR = 15 + Math.random() * 15;
-      const cTheta = Math.random() * Math.PI * 2;
-      const cPhi = Math.acos(2 * Math.random() - 1);
-      const chaosPos = new THREE.Vector3(
-        cR * Math.sin(cPhi) * Math.cos(cTheta),
-        cR * Math.sin(cPhi) * Math.sin(cTheta) + 5,
-        cR * Math.cos(cPhi)
-      );
-
-      const snowflakeData: InstanceData = {
-        chaosPos,
-        targetPos,
-        type: 'snowflake',
-        color: new THREE.Color("#FFFFFF"), // White
-        scale: SNOWFLAKE_SCALE_MIN + Math.random() * (SNOWFLAKE_SCALE_MAX - SNOWFLAKE_SCALE_MIN),
-        speed: 0.5 + Math.random() * 1.0,
-        rotationOffset: new THREE.Euler(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI),
-        fallSpeed: SNOWFLAKE_FALL_SPEED_MIN + Math.random() * (SNOWFLAKE_FALL_SPEED_MAX - SNOWFLAKE_FALL_SPEED_MIN),
-        horizontalDrift: SNOWFLAKE_DRIFT_MIN + Math.random() * (SNOWFLAKE_DRIFT_MAX - SNOWFLAKE_DRIFT_MIN),
-        resetHeight: spawnHeight
-      };
-
-      _snowflakes.push(snowflakeData);
+        bows.push({
+          chaos: randomSpherePoint(random, 12, 24, 6.5),
+          target: new THREE.Vector3(
+            radialVector.x * radius,
+            atRidge.y + 0.05,
+            radialVector.z * radius
+          ),
+          current: randomSpherePoint(random, 12, 24, 6.5),
+          facing: new THREE.Quaternion().setFromRotationMatrix(bowBasis),
+          color: new THREE.Color(BOW_PALETTE[(bowIndex * 2 + tier) % BOW_PALETTE.length]),
+          scale,
+          speed: 0.8 + random() * 0.6,
+          phase: random(),
+        });
+        bowIndex++;
+      }
     }
 
-    return { ballsData: _balls, giftsData: _gifts, lightsData: _lights, blueLightsData: _blueLights, redParticlesData: _redParticles, snowflakesData: _snowflakes };
-  }, [count]);
+    // ---------- Spiral fairy-light garland ----------
+    // Nearly five even turns from the lowest skirt to the spire, threaded just outside the
+    // sculpted foliage so the strand kisses each scalloped rim instead of floating.
+    const lightsCount = Math.round(count * 0.24) + 12;
+    const lights: LightData[] = [];
+    const turns = 4.9;
+
+    for (let i = 0; i < lightsCount; i++) {
+      const t = i / (lightsCount - 1);
+      const angle = t * turns * Math.PI * 2 + 0.65;
+      const y = 1.5 + t * 8.6 + (random() - 0.5) * 0.04;
+      const radius = treeOuterRadiusAt(y, angle) + 0.105 + (random() - 0.5) * 0.035;
+      const colorName = LIGHT_PATTERN[i % LIGHT_PATTERN.length];
+
+      lights.push({
+        chaos: randomSpherePoint(random, 12, 24),
+        target: new THREE.Vector3(Math.cos(angle) * radius, y, Math.sin(angle) * radius),
+        current: randomSpherePoint(random, 12, 24),
+        color: new THREE.Color().setRGB(...LIGHT_COLORS[colorName]),
+        scale: 0.055 + random() * 0.02,
+        speed: 1.25 + random() * 0.8,
+        phase: random(),
+      });
+    }
+
+    const curve = new THREE.CatmullRomCurve3(lights.map((light) => light.target.clone()));
+    const garland = new THREE.TubeGeometry(curve, 300, 0.016, 5, false);
+
+    return {
+      ballsData: balls,
+      giftsData: gifts,
+      bowsData: bows,
+      lightsData: lights,
+      garlandGeometry: garland,
+    };
+  }, [count, bowBasis, bowRight, radialVector, upVector]);
+
+  useEffect(() => {
+    return () => {
+      garlandGeometry.dispose();
+      bowGeometry.dispose();
+    };
+  }, [garlandGeometry, bowGeometry]);
 
   useLayoutEffect(() => {
-    // Set initial colors
-    [
-      { ref: ballsRef, data: ballsData },
-      { ref: giftsRef, data: giftsData },
-      { ref: lightsRef, data: lightsData },
-      { ref: blueLightsRef, data: blueLightsData },
-      { ref: redParticlesRef, data: redParticlesData },
-      { ref: snowflakesRef, data: snowflakesData }
-    ].forEach(({ ref, data }) => {
-      if (ref.current) {
-        data.forEach((d, i) => {
-          ref.current!.setColorAt(i, d.color);
-        });
-        ref.current.instanceColor!.needsUpdate = true;
-      }
-    });
-  }, [ballsData, giftsData, lightsData, blueLightsData, redParticlesData, snowflakesData]);
+    if (ballsRef.current) {
+      ballsRef.current.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      ballsData.forEach((ball, index) => {
+        ballsRef.current!.setColorAt(index, ball.color);
+      });
+      if (ballsRef.current.instanceColor) ballsRef.current.instanceColor.needsUpdate = true;
+    }
+
+    if (capsRef.current) capsRef.current.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    if (giftsRef.current) {
+      giftsRef.current.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      giftsData.forEach((gift, index) => {
+        giftsRef.current!.setColorAt(index, gift.color);
+      });
+      if (giftsRef.current.instanceColor) giftsRef.current.instanceColor.needsUpdate = true;
+    }
+    if (ribbonsHRef.current) {
+      ribbonsHRef.current.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      giftsData.forEach((gift, index) => {
+        ribbonsHRef.current!.setColorAt(index, gift.ribbonColor);
+      });
+      if (ribbonsHRef.current.instanceColor) ribbonsHRef.current.instanceColor.needsUpdate = true;
+    }
+    if (ribbonsVRef.current) {
+      ribbonsVRef.current.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      giftsData.forEach((gift, index) => {
+        ribbonsVRef.current!.setColorAt(index, gift.ribbonColor);
+      });
+      if (ribbonsVRef.current.instanceColor) ribbonsVRef.current.instanceColor.needsUpdate = true;
+    }
+    if (bowsRef.current) {
+      bowsRef.current.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      bowsData.forEach((bow, index) => {
+        bowsRef.current!.setColorAt(index, bow.color);
+      });
+      if (bowsRef.current.instanceColor) bowsRef.current.instanceColor.needsUpdate = true;
+    }
+
+    if (lightsRef.current) {
+      lightsRef.current.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      lightsData.forEach((light, index) => {
+        lightsRef.current!.setColorAt(index, light.color);
+      });
+      if (lightsRef.current.instanceColor) lightsRef.current.instanceColor.needsUpdate = true;
+    }
+  }, [ballsData, giftsData, bowsData, lightsData]);
 
   useFrame((state, delta) => {
-    const isFormed = mode === TreeMode.FORMED;
     const time = state.clock.elapsedTime;
+    const dt = Math.min(delta, 0.05);
+    const isFormed = mode === TreeMode.FORMED;
+    const ease = 1 - Math.exp(-dt * 1.45);
 
-    // Helper to update a mesh ref
-    const updateMesh = (ref: React.RefObject<THREE.InstancedMesh>, data: InstanceData[]) => {
-      if (!ref.current) return;
+    // ---------- Baubles + their little golden caps ----------
+    if (ballsRef.current && capsRef.current) {
+      for (let i = 0; i < ballsData.length; i++) {
+        const d = ballsData[i];
+        const destination = isFormed ? d.target : d.chaos;
+        d.current.lerp(destination, ease * d.speed);
 
-      let needsUpdate = false;
-
-      data.forEach((d, i) => {
-        // Special handling for snowflakes - falling effect
-        if (d.type === 'snowflake' && isFormed && d.fallSpeed !== undefined && d.horizontalDrift !== undefined && d.resetHeight !== undefined) {
-          ref.current!.getMatrixAt(i, dummy.matrix);
-          dummy.matrix.decompose(dummy.position, dummy.quaternion, dummy.scale);
-
-          // Fall down
-          dummy.position.y -= d.fallSpeed * delta;
-
-          // Horizontal drift (wind effect)
-          dummy.position.x += d.horizontalDrift * delta;
-
-          // Swaying motion (left-right oscillation)
-          dummy.position.x += Math.sin(time * 2 + i) * 0.01;
-          dummy.position.z += Math.cos(time * 1.5 + i) * 0.01;
-
-          // Reset to top when reaching ground
-          if (dummy.position.y < -2) {
-            dummy.position.y = d.resetHeight;
-            // Randomize X and Z position slightly on reset
-            const resetAngle = Math.random() * Math.PI * 2;
-            const resetRadius = Math.random() * 15;
-            dummy.position.x = Math.cos(resetAngle) * resetRadius;
-            dummy.position.z = Math.sin(resetAngle) * resetRadius;
-          }
-
-          // Rotation (spinning while falling)
-          dummy.rotation.x += delta * 0.5;
-          dummy.rotation.y += delta * 0.3;
-          dummy.rotation.z += delta * 0.2;
-
-          dummy.scale.setScalar(d.scale);
-
-          dummy.updateMatrix();
-          ref.current!.setMatrixAt(i, dummy.matrix);
-          needsUpdate = true;
-          return;
+        dummy.position.copy(d.current);
+        if (isFormed) {
+          dummy.position.y += Math.sin(time * 1.05 + d.phase * 6.2831) * 0.012;
         }
+        dummy.quaternion.identity();
+        dummy.scale.setScalar(d.scale);
+        dummy.updateMatrix();
+        ballsRef.current.setMatrixAt(i, dummy.matrix);
 
-        // Special handling for red particles - orbit around tree
-        if (d.type === 'redParticle' && isFormed && d.orbitRadius && d.orbitSpeed && d.orbitHeight !== undefined) {
-          ref.current!.getMatrixAt(i, dummy.matrix);
-          dummy.matrix.decompose(dummy.position, dummy.quaternion, dummy.scale);
+        radialVector.set(d.current.x, 0, d.current.z);
+        if (radialVector.lengthSq() < 0.0001) radialVector.set(0, 0, 1);
+        radialVector.normalize();
+        quaternion.setFromUnitVectors(upVector, radialVector);
 
-          // Calculate orbit position
-          const angle = time * d.orbitSpeed + i * 0.5;
-          const orbitX = Math.cos(angle) * d.orbitRadius;
-          const orbitZ = Math.sin(angle) * d.orbitRadius;
-          const targetOrbit = new THREE.Vector3(orbitX, d.orbitHeight, orbitZ);
+        dummy.position.copy(d.current).addScaledVector(radialVector, d.scale * 0.98);
+        dummy.quaternion.copy(quaternion);
+        dummy.scale.set(d.scale * 0.34, d.scale * 0.32, d.scale * 0.34);
+        dummy.updateMatrix();
+        capsRef.current.setMatrixAt(i, dummy.matrix);
+      }
+      ballsRef.current.instanceMatrix.needsUpdate = true;
+      capsRef.current.instanceMatrix.needsUpdate = true;
+    }
 
-          // Lerp to orbit position
-          dummy.position.lerp(targetOrbit, delta * d.speed);
+    // ---------- Wrapped gift boxes + ribbons ----------
+    if (giftsRef.current && ribbonsHRef.current && ribbonsVRef.current) {
+      for (let i = 0; i < giftsData.length; i++) {
+        const d = giftsData[i];
+        const destination = isFormed ? d.target : d.chaos;
+        d.current.lerp(destination, ease * d.speed);
 
-          // Add floating effect
-          dummy.position.y += Math.sin(time * 2 + i) * 0.02;
-
-          // Scale with pulsing effect
-          const pulse = 1 + Math.sin(time * 3 + i) * 0.4;
-          dummy.scale.setScalar(d.scale * pulse);
-
-          dummy.updateMatrix();
-          ref.current!.setMatrixAt(i, dummy.matrix);
-          needsUpdate = true;
-          return;
-        }
-
-        // Interpolation Factor based on individual speed and global delta
-        // We use a simple approach: if formed, target is targetPos, else chaosPos
-        const dest = isFormed ? d.targetPos : d.chaosPos;
-        
-        // We actually want to lerp the CURRENT position to the DESTINATION
-        // But extracting current position from matrix is expensive every frame for all.
-        // Instead, we calculate "current" based on a virtual progress 0-1 driven by state.
-        
-        // To simulate "physics" (heavy/light), we don't store state per particle here (too complex for this snippet).
-        // Instead, we calculate position based on a time-dependent lerp factor.
-        
-        // However, a simple way to make it feel organic is:
-        // Position = Mix(Chaos, Target, SmoothStep(GlobalProgress * speed))
-        
-        // Let's use a sin wave derived from time for hover, but the main transition is driven by a hidden 'progress' value
-        // Since we don't have a global store for animation progress per particle, we approximate using the mode switch time.
-        // For a robust system, we'd use a spring library, but here we do manual lerping.
-
-        // Get current matrix position to lerp from? Too expensive.
-        // Let's assume a global transition variable `t` that goes 0->1 or 1->0.
-        // We will misuse the object's userdata or just calculate purely functional.
-        
-        // Functional approach:
-        // We need an accumulated value. Let's create a visual wobble.
-        
-        // NOTE: For true interactive physics, we'd use useSprings from react-spring/three, 
-        // but for 1000 instances, manual matrix manipulation is better.
-        // Here we will simply interpolate between the two static positions based on a "progress" variable
-        // that we track manually or approximate.
-        
-        // Let's read a custom progress from the dataset. 
-        // We'll augment the data object with a mutable `currentProgress` property in a closure if possible,
-        // but `data` is static.
-        
-        // Let's just use the `MathUtils.lerp` on the vectors directly inside the loop 
-        // by reading the matrix, lerping, writing back.
-        ref.current!.getMatrixAt(i, dummy.matrix);
-        dummy.matrix.decompose(dummy.position, dummy.quaternion, dummy.scale);
-        
-        const step = delta * d.speed;
-        dummy.position.lerp(dest, step);
-
-        // Add wobble when formed
-        if (isFormed && dummy.position.distanceTo(d.targetPos) < 0.5) {
-          dummy.position.y += Math.sin(time * 2 + d.chaosPos.x) * 0.002;
-        }
-
-        // Rotation
-        if (d.type === 'gift') {
-           dummy.rotation.x += delta * 0.5;
-           dummy.rotation.y += delta * 0.2;
-        } else {
-           // Balls face out
-           dummy.lookAt(0, dummy.position.y, 0);
-        }
+        dummy.position.copy(d.current);
+        dummy.rotation.set(
+          Math.sin(time * 0.55 + d.phase * 6.2831) * 0.22,
+          time * 0.25 + d.phase * 6.2831,
+          Math.cos(time * 0.47 + d.phase * 5.1) * 0.14
+        );
+        dummy.quaternion.setFromEuler(dummy.rotation);
 
         dummy.scale.setScalar(d.scale);
-        if (d.type === 'light' || d.type === 'blueLight') {
-           // Pulsate lights
-           const pulse = 1 + Math.sin(time * 5 + d.chaosPos.y) * 0.3;
-           dummy.scale.multiplyScalar(pulse);
-        }
-
         dummy.updateMatrix();
-        ref.current!.setMatrixAt(i, dummy.matrix);
-        needsUpdate = true;
-      });
+        giftsRef.current.setMatrixAt(i, dummy.matrix);
 
-      if (needsUpdate) ref.current.instanceMatrix.needsUpdate = true;
-    };
+        dummy.scale.set(d.scale * 1.045, d.scale * 0.2, d.scale * 1.045);
+        dummy.updateMatrix();
+        ribbonsHRef.current.setMatrixAt(i, dummy.matrix);
 
-    updateMesh(ballsRef, ballsData);
-    updateMesh(giftsRef, giftsData);
-    updateMesh(lightsRef, lightsData);
-    updateMesh(blueLightsRef, blueLightsData);
-    updateMesh(redParticlesRef, redParticlesData);
-    updateMesh(snowflakesRef, snowflakesData);
+        dummy.scale.set(d.scale * 0.2, d.scale * 1.045, d.scale * 1.045);
+        dummy.updateMatrix();
+        ribbonsVRef.current.setMatrixAt(i, dummy.matrix);
+      }
+      giftsRef.current.instanceMatrix.needsUpdate = true;
+      ribbonsHRef.current.instanceMatrix.needsUpdate = true;
+      ribbonsVRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    // ---------- Ribbon bows ----------
+    if (bowsRef.current) {
+      for (let i = 0; i < bowsData.length; i++) {
+        const d = bowsData[i];
+        const destination = isFormed ? d.target : d.chaos;
+        d.current.lerp(destination, ease * d.speed);
+
+        dummy.position.copy(d.current);
+        if (isFormed) {
+          dummy.quaternion.copy(d.facing);
+          wobbleEuler.set(
+            0,
+            0,
+            Math.sin(time * 1.15 + d.phase * 6.2831) * 0.07
+          );
+          wobble.setFromEuler(wobbleEuler);
+          dummy.quaternion.multiply(wobble);
+        } else {
+          dummy.rotation.set(
+            time * 0.5 + d.phase * 6.2831,
+            time * 0.65 + d.phase * 4.2,
+            Math.sin(time * 0.7 + d.phase * 5.1) * 0.4
+          );
+        }
+        dummy.scale.setScalar(d.scale);
+        dummy.updateMatrix();
+        bowsRef.current.setMatrixAt(i, dummy.matrix);
+      }
+      bowsRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    // ---------- Twinkling fairy lights ----------
+    if (lightsRef.current) {
+      for (let i = 0; i < lightsData.length; i++) {
+        const d = lightsData[i];
+        const destination = isFormed ? d.target : d.chaos;
+        d.current.lerp(destination, ease * d.speed * 1.07);
+
+        dummy.position.copy(d.current);
+        dummy.quaternion.identity();
+
+        const pulse = isFormed ? 0.8 + 0.28 * (0.5 + 0.5 * Math.sin(time * 2.15 + d.phase * 6.2831)) : 1;
+        dummy.scale.setScalar(d.scale * pulse);
+        dummy.updateMatrix();
+        lightsRef.current.setMatrixAt(i, dummy.matrix);
+      }
+      lightsRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    // ---------- Golden spiral garland thread ----------
+    if (garlandRef.current) {
+      const currentScale = garlandRef.current.scale.x;
+      const nextScale = THREE.MathUtils.lerp(currentScale, isFormed ? 1 : 0.0001, 1 - Math.exp(-dt * 2.2));
+      garlandRef.current.scale.setScalar(Math.max(0.0001, nextScale));
+      garlandRef.current.visible = nextScale > 0.02;
+    }
   });
 
   return (
     <>
-      {/* Balls: High Gloss Gold/Red */}
-      <instancedMesh ref={ballsRef} args={[undefined, undefined, ballsData.length]}>
-        <sphereGeometry args={[1, 32, 32]} />
-        <meshStandardMaterial 
-          roughness={0.1} 
-          metalness={0.9} 
-          envMapIntensity={1.5}
+      {/* Glossy, lacquered baubles */}
+      <instancedMesh ref={ballsRef} args={[undefined, undefined, ballsData.length]} frustumCulled={false}>
+        <sphereGeometry args={[1, 18, 12]} />
+        <meshPhysicalMaterial
+          roughness={0.12}
+          metalness={0.52}
+          clearcoat={1}
+          clearcoatRoughness={0.08}
+          envMapIntensity={1.55}
         />
       </instancedMesh>
 
-      {/* Gifts: Cubes with ribbons (simplified as cubes) */}
-      <instancedMesh ref={giftsRef} args={[undefined, undefined, giftsData.length]}>
+      {/* Golden bauble caps */}
+      <instancedMesh ref={capsRef} args={[undefined, undefined, ballsData.length]} frustumCulled={false}>
+        <cylinderGeometry args={[1, 1, 1, 8]} />
+        <meshStandardMaterial color="#dcb35b" metalness={1} roughness={0.24} envMapIntensity={1.5} />
+      </instancedMesh>
+
+      {/* Tiny gift boxes */}
+      <instancedMesh ref={giftsRef} args={[undefined, undefined, giftsData.length]} frustumCulled={false}>
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial 
-          roughness={0.3} 
-          metalness={0.5} 
-          color="#white" // Tinted by instance color
-        />
+        <meshStandardMaterial roughness={0.42} metalness={0.16} envMapIntensity={0.9} />
       </instancedMesh>
 
-      {/* Lights: Emissive small spheres (Yellow) */}
-      <instancedMesh ref={lightsRef} args={[undefined, undefined, lightsData.length]}>
-        <sphereGeometry args={[1, 8, 8]} />
-        <meshStandardMaterial
-          emissive="white"
-          emissiveIntensity={2}
-          toneMapped={false}
-          color="white" // Tinted by instance color (yellowish)
-        />
+      {/* Mixed-colour ribbons on the gift boxes */}
+      <instancedMesh ref={ribbonsHRef} args={[undefined, undefined, giftsData.length]} frustumCulled={false}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#ffffff" metalness={0.62} roughness={0.3} envMapIntensity={1.25} />
+      </instancedMesh>
+      <instancedMesh ref={ribbonsVRef} args={[undefined, undefined, giftsData.length]} frustumCulled={false}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#ffffff" metalness={0.62} roughness={0.3} envMapIntensity={1.25} />
       </instancedMesh>
 
-      {/* Blue Lights: Emissive small spheres (Blue) */}
-      <instancedMesh ref={blueLightsRef} args={[undefined, undefined, blueLightsData.length]}>
-        <sphereGeometry args={[1, 8, 8]} />
-        <meshStandardMaterial
-          emissive="#4488FF"
-          emissiveIntensity={2}
-          toneMapped={false}
-          color="#4488FF" // Blue tint
-        />
+      {/* Hand-tied ribbon bows pinned along the boughs */}
+      <instancedMesh
+        ref={bowsRef}
+        args={[bowGeometry, undefined, bowsData.length]}
+        frustumCulled={false}
+      >
+        <meshStandardMaterial roughness={0.46} metalness={0.24} envMapIntensity={1.15} />
       </instancedMesh>
 
-      {/* Red Particles: Orbiting glowing particles */}
-      <instancedMesh ref={redParticlesRef} args={[undefined, undefined, redParticlesData.length]}>
-        <sphereGeometry args={[1, 8, 8]} />
-        <meshStandardMaterial
-          emissive="#FF3333"
-          emissiveIntensity={3}
-          toneMapped={false}
-          color="#FF3333" // Bright red
-          transparent
-          opacity={0.9}
-        />
+      {/* HDR emissive fairy lights — picked up by the bloom pass */}
+      <instancedMesh ref={lightsRef} args={[undefined, undefined, lightsData.length]} frustumCulled={false}>
+        <sphereGeometry args={[1, 8, 6]} />
+        <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
 
-      {/* Snowflakes: Falling snow particles */}
-      <instancedMesh ref={snowflakesRef} args={[undefined, undefined, snowflakesData.length]}>
-        <octahedronGeometry args={[1, 0]} />
+      {/* Warm golden wire carrying the lights */}
+      <mesh ref={garlandRef} geometry={garlandGeometry} frustumCulled={false}>
         <meshStandardMaterial
-          color="#FFFFFF"
-          emissive="#FFFFFF"
-          emissiveIntensity={0.5}
-          transparent
-          opacity={0.8}
-          roughness={0.1}
-          metalness={0.8}
+          color="#d9a94f"
+          emissive="#ffb85c"
+          emissiveIntensity={0.35}
+          metalness={0.85}
+          roughness={0.32}
+          envMapIntensity={1.2}
         />
-      </instancedMesh>
+      </mesh>
     </>
   );
 };

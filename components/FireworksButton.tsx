@@ -1,30 +1,97 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { TreeMode } from '../types';
 import './FireworksButton.css';
+
+interface Rocket {
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  vx: number;
+  vy: number;
+  colorIndex: number;
+  accentIndex: number;
+}
 
 interface Particle {
   x: number;
   y: number;
   vx: number;
   vy: number;
-  color: string;
-  size: number;
   life: number;
   maxLife: number;
+  size: number;
+  colorIndex: number;
+  drag: number;
+  gravity: number;
+  twinkle: number;
+  twinkleSpeed: number;
 }
 
-interface Firework {
+interface Flash {
   x: number;
   y: number;
-  targetY: number;
-  color: string;
-  exploded: boolean;
+  life: number;
+  maxLife: number;
+  size: number;
+  colorIndex: number;
 }
 
-const COLORS = [
-  '#ff0000', '#ff6600', '#ffff00', '#00ff00', '#00ffff',
-  '#0066ff', '#9933ff', '#ff00ff', '#ff3399', '#ffcc00',
+/** Festive jewel palette tuned for the warm winter night. */
+const FIREWORK_COLORS = [
+  '#ff5f52',
+  '#ff9147',
+  '#ffd25e',
+  '#ffe9ad',
+  '#8bf08a',
+  '#55e3d1',
+  '#63ccff',
+  '#7b90ff',
+  '#b784ff',
+  '#ff74c6',
+  '#ff9db6',
+  '#ffffff',
 ];
+
+const WHITE_INDEX = FIREWORK_COLORS.length - 1;
+const SPRITE_SIZE = 64;
+const ROCKET_GRAVITY = 470;
+const BURST_INTERVAL = 0.62;
+/** Hard cap so a long show never snowballs into thousands of sprites on slower devices. */
+const MAX_PARTICLES = 1400;
+
+const clamp01 = (value: number) => (value < 0 ? 0 : value > 1 ? 1 : value);
+
+const withAlpha = (hex: string, alpha: number) => {
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+};
+
+/**
+ * Pre-render one soft glow sprite per colour. Drawing these with drawImage + additive blending
+ * is dramatically faster than per-particle arcs with canvas shadowBlur, which used to stall
+ * the main thread while the 3D tree was also rendering.
+ */
+const makeSprite = (color: string) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = SPRITE_SIZE;
+  canvas.height = SPRITE_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  const c = SPRITE_SIZE / 2;
+  const gradient = ctx.createRadialGradient(c, c, 0, c, c, c);
+  gradient.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+  gradient.addColorStop(0.16, withAlpha(color, 0.95));
+  gradient.addColorStop(0.4, withAlpha(color, 0.5));
+  gradient.addColorStop(0.72, withAlpha(color, 0.14));
+  gradient.addColorStop(1, withAlpha(color, 0));
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
+  return canvas;
+};
 
 interface FireworksButtonProps {
   mode: TreeMode;
@@ -40,264 +107,365 @@ export const FireworksButton: React.FC<FireworksButtonProps> = ({
   const [isActive, setIsActive] = useState(false);
   const [timeRemaining, setTimeRemaining] = useState(0); // Thời gian còn lại (giây)
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const fireworksRef = useRef<Firework[]>([]);
+  const rocketsRef = useRef<Rocket[]>([]);
   const particlesRef = useRef<Particle[]>([]);
-  const animationFrameRef = useRef<number | undefined>(undefined);
-  const timeoutsRef = useRef<NodeJS.Timeout[]>([]);
-  const intervalRef = useRef<NodeJS.Timeout | undefined>(undefined);
-  const fireworkIntervalRef = useRef<NodeJS.Timeout | undefined>(undefined);
+  const flashesRef = useRef<Flash[]>([]);
+  const pendingLaunchesRef = useRef<number[]>([]);
+  const activeRef = useRef(false);
+  const rafRef = useRef<number | undefined>(undefined);
+  const lastFrameRef = useRef(0);
+  const burstClockRef = useRef(0);
+  const countdownRef = useRef<number | undefined>(undefined);
+  const remainingRef = useRef(0);
+  const sizeRef = useRef({ w: 1440, h: 900 });
 
-  const createFirework = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+  const sprites = useMemo(() => FIREWORK_COLORS.map(makeSprite), []);
 
-    const newFirework: Firework = {
-      x: Math.random() * canvas.width,
-      y: canvas.height,
-      targetY: 100 + Math.random() * (canvas.height * 0.3),
-      color: COLORS[Math.floor(Math.random() * COLORS.length)],
-      exploded: false,
-    };
+  const spawnRocket = useCallback(() => {
+    const { w, h } = sizeRef.current;
+    const rise = h * (0.46 + Math.random() * 0.28);
+    const vy = -Math.sqrt(2 * ROCKET_GRAVITY * rise);
+    const x = w * (0.12 + Math.random() * 0.76);
+    const main = Math.floor(Math.random() * (FIREWORK_COLORS.length - 1));
+    let accent = Math.floor(Math.random() * (FIREWORK_COLORS.length - 1));
+    if (accent === main) accent = (accent + 3) % (FIREWORK_COLORS.length - 1);
 
-    fireworksRef.current.push(newFirework);
+    rocketsRef.current.push({
+      x,
+      y: h + 12,
+      prevX: x,
+      prevY: h + 12,
+      vx: (Math.random() - 0.5) * 90,
+      vy,
+      colorIndex: main,
+      accentIndex: accent,
+    });
   }, []);
 
-  const explodeFirework = useCallback((firework: Firework) => {
-    const particleCount = 80; // Tăng lên 80 để đẹp hơn
+  const explodeAt = useCallback((rocket: Rocket) => {
+    const { w, h } = sizeRef.current;
+    const burstSpeed = Math.min(w, h) * (0.52 + Math.random() * 0.16);
+    const particles = particlesRef.current;
+    const room = MAX_PARTICLES - particles.length;
+    if (room <= 0) return;
 
-    for (let i = 0; i < particleCount; i++) {
-      const angle = (Math.PI * 2 * i) / particleCount + (Math.random() - 0.5) * 0.3;
-      const velocity = 2 + Math.random() * 4;
-      const life = 50 + Math.random() * 40;
-
-      particlesRef.current.push({
-        x: firework.x,
-        y: firework.targetY,
-        vx: Math.cos(angle) * velocity,
-        vy: Math.sin(angle) * velocity,
-        color: firework.color,
-        size: 2 + Math.random() * 3,
-        life: life,
+    // Main two-tone peony ring.
+    const ringCount = Math.min(room, 72 + Math.floor(Math.random() * 18));
+    for (let i = 0; i < ringCount; i++) {
+      const angle = (i / ringCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.22;
+      const speed = burstSpeed * (0.78 + Math.random() * 0.22);
+      const life = 1.15 + Math.random() * 0.8;
+      particles.push({
+        x: rocket.x,
+        y: rocket.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life,
         maxLife: life,
+        size: 2.3 + Math.random() * 1.9,
+        colorIndex: i % 3 === 0 ? rocket.accentIndex : rocket.colorIndex,
+        drag: 2.1 + Math.random() * 0.5,
+        gravity: 105 + Math.random() * 25,
+        twinkle: Math.random() * 6.283,
+        twinkleSpeed: 9 + Math.random() * 8,
       });
+    }
+
+    // Slow inner glitter in the complementary colour and white.
+    const sparkleCount = Math.min(MAX_PARTICLES - particles.length, 26);
+    for (let i = 0; i < sparkleCount; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = burstSpeed * (0.18 + Math.random() * 0.5);
+      const life = 0.75 + Math.random() * 0.75;
+      particles.push({
+        x: rocket.x,
+        y: rocket.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life,
+        maxLife: life,
+        size: 1.4 + Math.random() * 1.3,
+        colorIndex: Math.random() < 0.55 ? WHITE_INDEX : rocket.accentIndex,
+        drag: 2.8 + Math.random() * 0.6,
+        gravity: 125 + Math.random() * 25,
+        twinkle: Math.random() * 6.283,
+        twinkleSpeed: 16 + Math.random() * 12,
+      });
+    }
+
+    flashesRef.current.push({
+      x: rocket.x,
+      y: rocket.y,
+      life: 0.24,
+      maxLife: 0.24,
+      size: burstSpeed * 0.85,
+      colorIndex: rocket.colorIndex,
+    });
+  }, []);
+
+  const queueBurst = useCallback(() => {
+    const count = 1 + Math.floor(Math.random() * 3); // 1-3 pháo hoa mỗi đợt
+    for (let i = 0; i < count; i++) {
+      pendingLaunchesRef.current.push(i * 0.11);
     }
   }, []);
 
   const animate = useCallback(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
-    if (!canvas || !ctx) return;
-
-    // Clear canvas
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    // Update and draw fireworks
-    fireworksRef.current = fireworksRef.current.filter(fw => {
-      if (fw.exploded) return false;
-
-      fw.y -= 8;
-      if (fw.y <= fw.targetY) {
-        explodeFirework(fw);
-        return false;
-      }
-
-      // Draw firework trail
-      ctx.fillStyle = fw.color;
-      ctx.shadowBlur = 10;
-      ctx.shadowColor = fw.color;
-      ctx.fillRect(fw.x - 2, fw.y - 4, 4, 8);
-
-      return true;
-    });
-
-    // Update and draw particles
-    particlesRef.current = particlesRef.current.filter(p => {
-      p.x += p.vx;
-      p.y += p.vy;
-      p.vy += 0.15; // Gravity
-      p.vx *= 0.98; // Air resistance
-      p.life -= 1;
-
-      if (p.life <= 0) return false;
-
-      // Draw particle
-      const opacity = p.life / p.maxLife;
-      ctx.fillStyle = p.color;
-      ctx.globalAlpha = opacity;
-      ctx.shadowBlur = p.size * 2;
-      ctx.shadowColor = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-
-      return true;
-    });
-
-    // Continue animation if there are active elements
-    if (isActive || fireworksRef.current.length > 0 || particlesRef.current.length > 0) {
-      animationFrameRef.current = requestAnimationFrame(animate);
-    } else {
-      // Đảm bảo canvas được clear khi không còn gì để vẽ
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!canvas || !ctx) {
+      rafRef.current = undefined;
+      return;
     }
-  }, [isActive, explodeFirework]);
+
+    const now = performance.now();
+    const last = lastFrameRef.current || now;
+    lastFrameRef.current = now;
+    const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+    const { w, h } = sizeRef.current;
+
+    // 1. Launch scheduling (all timing is delta-based, so low-refresh screens stay in step).
+    if (activeRef.current) {
+      burstClockRef.current += dt;
+      if (burstClockRef.current >= BURST_INTERVAL) {
+        burstClockRef.current = 0;
+        queueBurst();
+      }
+    }
+    const pending = pendingLaunchesRef.current;
+    for (let i = pending.length - 1; i >= 0; i--) {
+      pending[i] -= dt;
+      if (pending[i] <= 0) {
+        pending.splice(i, 1);
+        spawnRocket();
+      }
+    }
+
+    // 2. Rockets climb and burst near their apex.
+    const rockets = rocketsRef.current;
+    for (let i = rockets.length - 1; i >= 0; i--) {
+      const r = rockets[i];
+      r.prevX = r.x;
+      r.prevY = r.y;
+      r.x += r.vx * dt;
+      r.y += r.vy * dt;
+      r.vy += ROCKET_GRAVITY * dt;
+      if (r.vy >= -70 || r.y <= h * 0.12) {
+        explodeAt(r);
+        rockets[i] = rockets[rockets.length - 1];
+        rockets.pop();
+      }
+    }
+
+    // 3. Update particles in place (swap-remove keeps the hot loop allocation-free).
+    const particles = particlesRef.current;
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        particles[i] = particles[particles.length - 1];
+        particles.pop();
+        continue;
+      }
+      const damp = Math.exp(-p.drag * dt);
+      p.vx *= damp;
+      p.vy = p.vy * damp + p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+
+    const flashes = flashesRef.current;
+    for (let i = flashes.length - 1; i >= 0; i--) {
+      flashes[i].life -= dt;
+      if (flashes[i].life <= 0) {
+        flashes[i] = flashes[flashes.length - 1];
+        flashes.pop();
+      }
+    }
+
+    // 4. Draw: additive pre-rendered sprites only — no shadowBlur, no per-particle paths.
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (let i = 0; i < flashes.length; i++) {
+      const f = flashes[i];
+      const t = f.life / f.maxLife;
+      const d = f.size * (1.7 - 0.7 * t);
+      ctx.globalAlpha = t * t * 0.75;
+      ctx.drawImage(sprites[f.colorIndex], f.x - d * 0.5, f.y - d * 0.5, d, d);
+    }
+
+    ctx.lineCap = 'round';
+    for (let i = 0; i < rockets.length; i++) {
+      const r = rockets[i];
+      ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = FIREWORK_COLORS[r.colorIndex];
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(r.prevX, r.prevY - 16);
+      ctx.lineTo(r.x, r.y);
+      ctx.stroke();
+
+      const glow = 22;
+      ctx.globalAlpha = 0.9;
+      ctx.drawImage(sprites[r.colorIndex], r.x - glow * 0.5, r.y - glow * 0.5, glow, glow);
+      const core = 9;
+      ctx.globalAlpha = 1;
+      ctx.drawImage(sprites[WHITE_INDEX], r.x - core * 0.5, r.y - core * 0.5, core, core);
+    }
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      const t = p.life / p.maxLife;
+      const sprite = sprites[p.colorIndex];
+      const twinkle = 0.62 + 0.38 * Math.sin(p.twinkle + (p.maxLife - p.life) * p.twinkleSpeed);
+      const fade = t < 0.25 ? t / 0.25 : 1;
+      const alpha = clamp01(fade * twinkle);
+      const d = p.size * (3.4 + 1.2 * (1 - t));
+
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(sprite, p.x - d * 0.5, p.y - d * 0.5, d, d);
+
+      // Short ghost behind fast sparks hints at motion without extra paths.
+      if (p.vx * p.vx + p.vy * p.vy > 4200) {
+        const ghost = d * 0.62;
+        ctx.globalAlpha = alpha * 0.42;
+        ctx.drawImage(
+          sprite,
+          p.x - p.vx * 0.045 - ghost * 0.5,
+          p.y - p.vy * 0.045 - ghost * 0.5,
+          ghost,
+          ghost
+        );
+      }
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+
+    // 5. Keep the loop alive only while something is still on screen.
+    if (
+      activeRef.current ||
+      rockets.length > 0 ||
+      pending.length > 0 ||
+      particles.length > 0 ||
+      flashes.length > 0
+    ) {
+      rafRef.current = requestAnimationFrame(animate);
+    } else {
+      rafRef.current = undefined;
+      ctx.clearRect(0, 0, w, h);
+    }
+  }, [explodeAt, queueBurst, spawnRocket, sprites]);
+
+  const startLoop = useCallback(() => {
+    if (rafRef.current !== undefined) return;
+    lastFrameRef.current = performance.now();
+    rafRef.current = requestAnimationFrame(animate);
+  }, [animate]);
 
   const stopFireworks = useCallback(() => {
+    activeRef.current = false;
     setIsActive(false);
     setTimeRemaining(0);
-
-    // Notify parent
+    remainingRef.current = 0;
     onActiveChange?.(false);
 
-    // Clear all timeouts
-    timeoutsRef.current.forEach(t => clearTimeout(t));
-    timeoutsRef.current = [];
-
-    // Clear intervals
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = undefined;
+    if (countdownRef.current !== undefined) {
+      clearInterval(countdownRef.current);
+      countdownRef.current = undefined;
     }
-    if (fireworkIntervalRef.current) {
-      clearInterval(fireworkIntervalRef.current);
-      fireworkIntervalRef.current = undefined;
+    if (rafRef.current !== undefined) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = undefined;
     }
 
-    // Clear animation
-    if (animationFrameRef.current) {
-      cancelAnimationFrame(animationFrameRef.current);
-      animationFrameRef.current = undefined;
-    }
+    rocketsRef.current.length = 0;
+    particlesRef.current.length = 0;
+    flashesRef.current.length = 0;
+    pendingLaunchesRef.current.length = 0;
 
-    // Clear refs
-    fireworksRef.current = [];
-    particlesRef.current = [];
-
-    // Clear canvas immediately
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (canvas && ctx) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const { w, h } = sizeRef.current;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.clearRect(0, 0, w, h);
     }
   }, [onActiveChange]);
 
   const handleClick = useCallback(() => {
-    console.log('[FireworksButton] Click event triggered');
-    console.log('[FireworksButton] Current state:', { mode, isActive, TreeMode: TreeMode.FORMED });
+    if (mode !== TreeMode.FORMED) return;
 
-    if (mode !== TreeMode.FORMED) {
-      console.log('[FireworksButton] Mode is not FORMED, exiting');
+    if (activeRef.current) {
+      stopFireworks();
       return;
     }
 
-    if (isActive) {
-      // Nếu đang bắn, dừng lại
-      console.log('[FireworksButton] Stopping fireworks');
-      stopFireworks();
-    } else {
-      // Bắt đầu bắn
-      console.log('[FireworksButton] Starting fireworks');
-      setIsActive(true);
-      const totalSeconds = durationMinutes * 60;
-      setTimeRemaining(totalSeconds);
-      console.log('[FireworksButton] Set duration:', totalSeconds, 'seconds');
+    activeRef.current = true;
+    setIsActive(true);
+    const totalSeconds = Math.round(durationMinutes * 60);
+    remainingRef.current = totalSeconds;
+    setTimeRemaining(totalSeconds);
+    onActiveChange?.(true);
 
-      // Notify parent
-      console.log('[FireworksButton] Notifying parent onActiveChange(true)');
-      onActiveChange?.(true);
+    burstClockRef.current = BURST_INTERVAL - 0.05;
+    pendingLaunchesRef.current.push(0);
+    startLoop();
 
-      // Đếm ngược
-      intervalRef.current = setInterval(() => {
-        setTimeRemaining(prev => {
-          if (prev <= 1) {
-            stopFireworks();
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
+    countdownRef.current = window.setInterval(() => {
+      remainingRef.current -= 1;
+      if (remainingRef.current <= 0) {
+        stopFireworks();
+        return;
+      }
+      setTimeRemaining(remainingRef.current);
+    }, 1000);
+  }, [mode, durationMinutes, stopFireworks, onActiveChange, startLoop]);
 
-      // Bắn pháo hoa liên tục
-      const launchFirework = () => {
-        if (Math.random() > 0.3) { // 70% chance to launch
-          createFirework();
-        }
-      };
-
-      // Launch immediately
-      launchFirework();
-
-      // Launch periodically (tăng tần suất bắn)
-      fireworkIntervalRef.current = setInterval(() => {
-        const burstCount = 1 + Math.floor(Math.random() * 3); // 1-3 pháo hoa mỗi lần
-        for (let i = 0; i < burstCount; i++) {
-          setTimeout(() => launchFirework(), i * 100);
-        }
-      }, 600); // Mỗi 600ms bắn 1 đợt
-    }
-  }, [mode, isActive, durationMinutes, createFirework, stopFireworks, onActiveChange]);
-
-  // Setup canvas and start animation
+  // Canvas backing store follows the viewport (capped DPR) so fireworks stay crisp and cheap.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
     const updateCanvasSize = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      sizeRef.current = { w, h };
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
     updateCanvasSize();
     window.addEventListener('resize', updateCanvasSize);
-
-    return () => {
-      window.removeEventListener('resize', updateCanvasSize);
-    };
+    return () => window.removeEventListener('resize', updateCanvasSize);
   }, []);
 
-  // Animation loop
+  // Leaving tree mode (e.g. gesture lock releases) ends the show cleanly.
   useEffect(() => {
-    if (isActive) {
-      animationFrameRef.current = requestAnimationFrame(animate);
+    if (mode !== TreeMode.FORMED && activeRef.current) {
+      stopFireworks();
     }
+  }, [mode, stopFireworks]);
 
-    return () => {
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current);
-      }
-    };
-  }, [isActive, animate]);
-
-  // Cleanup on unmount ONLY (not on every render)
+  // Cleanup on unmount only.
   useEffect(() => {
     return () => {
-      // Only cleanup when component actually unmounts
-      setIsActive(false);
-      setTimeRemaining(0);
-
-      // Clear all timeouts
-      timeoutsRef.current.forEach(t => clearTimeout(t));
-      timeoutsRef.current = [];
-
-      // Clear intervals
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-      if (fireworkIntervalRef.current) {
-        clearInterval(fireworkIntervalRef.current);
-      }
-
-      // Clear animation
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current);
-      }
-
-      // Clear refs
-      fireworksRef.current = [];
-      particlesRef.current = [];
+      activeRef.current = false;
+      if (countdownRef.current !== undefined) clearInterval(countdownRef.current);
+      if (rafRef.current !== undefined) cancelAnimationFrame(rafRef.current);
+      rocketsRef.current.length = 0;
+      particlesRef.current.length = 0;
+      flashesRef.current.length = 0;
+      pendingLaunchesRef.current.length = 0;
     };
-  }, []); // Empty dependency array - only run on mount/unmount
+  }, []);
 
   // Format time display
   const formatTime = (seconds: number) => {
@@ -356,10 +524,7 @@ export const FireworksButton: React.FC<FireworksButtonProps> = ({
       </button>
 
       {/* Canvas-based fireworks rendering */}
-      <canvas
-        ref={canvasRef}
-        className="fireworks-canvas"
-      />
+      <canvas ref={canvasRef} className="fireworks-canvas" />
     </>
   );
 };
